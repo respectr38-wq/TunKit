@@ -1,0 +1,18 @@
+{
+  "domain": "api.example.com",
+  "panel_domain": "",
+  "panel": "latest",
+  "core": "bundled",
+  "profile": "podkop",
+  "ssh": 0,
+  "port": 0,
+  "user": "",
+  "password": "",
+  "path": "",
+  "admin": "",
+  "ping": false,
+  "vpn": true,
+  "client": "user1",
+  "gb": 0,
+  "days": 0
+}

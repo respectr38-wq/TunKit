@@ -1,0 +1,193 @@
+import os
+import platform
+import re
+import shutil
+import socket
+import subprocess
+from pathlib import Path
+
+from settings import tr, free
+
+HOME = Path("/var/lib/xad")
+APP = Path("/opt/xray-autodeploy")
+UI = Path("/usr/local/x-ui")
+DB = Path("/etc/x-ui")
+NG = Path("/etc/nginx/conf.d/xad.conf")
+UNIT = Path("/etc/systemd/system/x-ui.service")
+SSH = Path("/etc/ssh/sshd_config.d/01-xad.conf")
+SOCKET = Path("/etc/systemd/system/ssh.socket.d/99-xad.conf")
+JAIL = Path("/etc/fail2ban/jail.d/xad.local")
+HOOK = Path("/etc/letsencrypt/renewal-hooks/deploy/xad")
+WWW = Path("/var/www/xad")
+MANAGER = Path("/usr/local/bin/xray-manager")
+BEFORE = [Path("/etc/ufw/before.rules"), Path("/etc/ufw/before6.rules")]
+TIMER = "xad-rescue"
+
+
+def run(*args, check=True, data=None):
+    p = subprocess.run(list(map(str, args)), text=True, input=data, capture_output=True)
+    if check and p.returncode:
+        raise RuntimeError(f"{args[0]} ({p.returncode}) " + (p.stderr[-500:] if args[0] != UI/"x-ui" else ""))
+    return p.stdout.strip()
+
+
+def put(path, text, mode=0o644):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".xad-new")
+    with tmp.open("x") as f:
+        f.write(text)
+    tmp.chmod(mode)
+    tmp.replace(path)
+
+
+def active(name):
+    return run("systemctl", "is-active", name, check=False) == "active"
+
+
+def check_dns(domain):
+    local = set(re.findall(r"inet6? ([^/]+)/", run("ip", "-o", "addr")))
+    remote = {r[4][0] for r in socket.getaddrinfo(domain, 443, type=socket.SOCK_STREAM)}
+    print("DNS", domain, remote)
+    if not remote <= local or not any(":" not in x for x in remote):
+        raise ValueError(tr("Проверьте A/AAAA. Нужен прямой IPv4 без NAT.", "Check A/AAAA. Direct IPv4 required, NAT unsupported."))
+
+
+def preflight(c):
+    osinfo = platform.freedesktop_os_release()
+    if osinfo["VERSION_ID"] not in {"ubuntu": ["22.04", "24.04", "26.04"], "debian": ["12", "13"]}.get(osinfo["ID"], []):
+        raise ValueError(str(osinfo))
+    print(osinfo["PRETTY_NAME"], platform.machine(), shutil.disk_usage("/").free // 2**20, "MiB")
+    if shutil.disk_usage("/").free < 2**31 or not active("ssh.service") and not active("ssh.socket"):
+        raise ValueError("Disk / SSH")
+    if re.findall(r"^port \d+", run("sshd","-T"), re.M) != ["port 22"]:
+        raise ValueError("SSH must use port 22 / Требуется SSH на 22")
+    for p in (UI, DB, APP, HOME, WWW, NG, SSH, SOCKET, JAIL, HOOK, UNIT, MANAGER,
+              Path("/etc/fail2ban/jail.local")):
+        if p.exists() or p.is_symlink():
+            raise ValueError(f"{p} already exists / уже существует")
+    if Path("/etc/nginx/nginx.conf").exists() and not Path("/var/lib/xad-packages").is_file():
+        raise ValueError("Existing nginx / Уже установлен nginx")
+    if any(active(s) for s in ("docker", "firewalld", "nftables", "xray", "x-ui")) or (
+            active("fail2ban") and not Path("/var/lib/xad-packages").is_file()):
+        raise ValueError("Existing services / Конфликт служб")
+    if shutil.which("ufw") and ("Status: active" in run("ufw", "status") or re.search("^ufw ", run("ufw", "show", "added"), re.M)):
+        raise ValueError("Existing UFW rules / Уже настроен UFW")
+    for port in (80, 443, 8443, 20530, c["port"], c["ssh"]):
+        if port == 80 and Path("/var/lib/xad-packages").is_file() and active("nginx"):
+            continue
+        if port != 22 and (not free(port) or run("ss", "-Hln", f"sport = :{port}")):
+            raise ValueError(f"Port / Порт {port}")
+    for domain in {c["domain"], c["panel_domain"]}:
+        check_dns(domain)
+
+
+def packages():
+    print(tr("Устанавливаю пакеты…", "Installing packages…"))
+    os.environ["DEBIAN_FRONTEND"] = "noninteractive"
+    run("apt-get", "update")
+    run("apt-get", "install", "-y", "nginx", "certbot", "ufw", "fail2ban", "python3-systemd",
+        "qrencode", "openssl", "ca-certificates", "curl", "iproute2")
+    Path("/var/lib/xad-packages").touch()
+    if "IPV6=yes" not in Path("/etc/default/ufw").read_text():
+        raise ValueError("UFW IPv6 disabled / IPv6 отключён в UFW")
+    for path in BEFORE:
+        shutil.copy2(path, HOME/path.name)
+
+
+def ping(enabled):
+    for path in BEFORE:
+        original = (HOME/path.name).read_text()
+        chain = "ufw6-before-input" if "6" in path.name else "ufw-before-input"
+        proto = "ipv6-icmp" if "6" in path.name else "icmp"
+        marker = "-A " + chain + " "
+        if marker not in original:
+            raise ValueError(str(path))
+        rule = f"{marker}-p {proto} --icmp{'v6' if '6' in path.name else ''}-type echo-request -j DROP\n"
+        put(path, original if enabled else original.replace(marker, rule+marker, 1), 0o640)
+    run("ufw", "reload")
+
+
+def panel_rule(c, delete=False):
+    args = ["--force", "delete"] if delete else []
+    run("ufw", *args, "allow", "from", c["admin"] or "any", "to", "any", "port", c["port"], "proto", "tcp")
+
+
+def firewall(c):
+    for port in set([22, 80, 443, c["ssh"]]):
+        run("ufw", "allow", f"{port}/tcp")
+    panel_rule(c)
+    run("ufw", "default", "deny", "incoming")
+    run("ufw", "default", "allow", "outgoing")
+    ping(c["ping"])
+    run("ufw", "--force", "enable")
+    ports = "22" if c["ssh"] == 22 else f"22,{c['ssh']}"
+    put(JAIL, f"[sshd]\nenabled = true\nbackend = systemd\nport = {ports}\nmaxretry = 5\nbantime = 600\n")
+    run("systemctl", "enable", "fail2ban")
+    run("systemctl", "restart", "fail2ban")
+
+
+def ssh_apply(ports):
+    if ports:
+        put(SSH, "".join(f"Port {p}\n" for p in ports))
+        if (HOME/"socket").exists():
+            put(SOCKET, "[Socket]\nListenStream=\n"+"".join(f"ListenStream={p}\n" for p in ports))
+    else:
+        SSH.unlink(missing_ok=True)
+        SOCKET.unlink(missing_ok=True)
+    run("sshd", "-t")
+    run("systemctl", "daemon-reload")
+    if (HOME/"socket").exists():
+        run("systemctl", "restart", "ssh.socket")
+        run("systemctl", "restart", "ssh.service")
+    else:
+        run("systemctl", "reload", "ssh.service")
+    for port in ports or [22]:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            if not conn.recv(100).startswith(b"SSH-"):
+                raise RuntimeError("SSH")
+
+
+def rescue():
+    run("ufw", "allow", "22/tcp", check=False)
+    ssh_apply([])
+    (HOME/"pending").unlink(missing_ok=True)
+
+
+def migrate(port):
+    if port == 22:
+        return
+    if active("ssh.socket"):
+        (HOME/"socket").touch()
+    print(tr("Откройте TCP в панели хостинга. Не закрывайте текущий сеанс.",
+             "Allow TCP at your provider. Keep this session open."), port, flush=True)
+    (HOME/"pending").touch()
+    try:
+        run("systemd-run", "--collect", "--unit="+TIMER, "--on-active=5m", MANAGER, "rescue")
+        ssh_apply([22, port])
+    except BaseException:
+        rescue()
+        raise
+    print(tr("За 5 минут войдите во втором окне и выполните", "Within 5 minutes log in again and run"), flush=True)
+    print(f"ssh -p {port} USER@SERVER\nsudo --preserve-env=SSH_CONNECTION xray-manager confirm", flush=True)
+
+
+def confirm(port):
+    if not (HOME/"pending").exists() or os.getenv("SSH_CONNECTION", "").split()[-1:] != [str(port)] or not active(TIMER+".timer"):
+        raise ValueError(tr("Подключитесь через новый порт до истечения таймера", "Connect on the new port before timeout"))
+    try:
+        run("systemctl", "stop", TIMER+".timer")
+        if not (HOME/"pending").exists() or active(TIMER+".service"):
+            raise RuntimeError("SSH timeout")
+        ssh_apply([port])
+        if run("ss", "-Hltn", "sport = :22"):
+            raise RuntimeError("SSH 22 still active")
+        run("ufw", "--force", "delete", "allow", "22/tcp")
+        (HOME/"pending").unlink()
+    except BaseException:
+        rescue()
+        raise
+
+
+def reload_web():
+    run("nginx", "-t")
+    run("systemctl", "reload", "nginx")

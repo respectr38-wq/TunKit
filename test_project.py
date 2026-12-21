@@ -1,0 +1,158 @@
+import io
+import json
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from contextlib import redirect_stdout
+
+import deploy
+import panel
+import render
+import settings
+import system_ops as s
+import versions
+
+
+def config(**kw):
+    return settings.normalize(dict(settings.DEFAULT, **kw))
+
+
+class Project(unittest.TestCase):
+    def test_preview(self):
+        for language in ("ru", "en"):
+            out = io.StringIO()
+            c = config(password="hiddenPassword987",path="hiddenPath",user="hiddenLogin")
+            with patch("sys.argv",["install","--lang",language,"--dry-run"]), \
+                    patch.object(deploy,"wizard",return_value=c),patch.object(deploy,"install") as install, \
+                    redirect_stdout(out):
+                deploy.main()
+                install.assert_not_called()
+                self.assertNotIn("hidden",out.getvalue())
+                self.assertIn(c["domain"],out.getvalue())
+
+    def test_panel_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ui, target = root/"live", root/"new"
+            for path, core in ((ui,"old core"),(target,"new core")):
+                path.mkdir()
+                (path/"core").write_text(core)
+            with patch.multiple(panel,HOME=root,UI=ui,STATE=root/"state.json"), \
+                    patch.object(panel,"binary",return_value=ui/"core"), \
+                    patch.object(panel,"run",return_value="Xray 26.1.1"), \
+                    patch.object(panel,"snapshot"),patch.object(panel,"health"),patch.object(panel,"cli"), \
+                    patch.object(versions,"stage",return_value=(target,target/"core")):
+                panel.update(config(panel="v3.12.0"),True,False)
+                self.assertEqual((ui/"core").read_text(),"old core")
+                self.assertEqual(json.loads(panel.STATE.read_text())["core"],"v26.1.1")
+
+    def test_direct_site(self):
+        self.assertIn("listen 443 ssl",render.nginx(config(vpn=False)))
+        self.assertNotIn("listen 443 ssl",render.nginx(config(vpn=True)))
+
+    def test_ssh_confirmation(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(s,"HOME",Path(tmp)), \
+                patch.dict(s.os.environ,SSH_CONNECTION="192.0.2.1 55555 192.0.2.2 12345"), \
+                patch.object(s,"active",side_effect=[True,False]), \
+                patch.object(s,"run",return_value="") as run,patch.object(s,"ssh_apply") as apply:
+            (s.HOME/"pending").touch()
+            s.confirm(12345)
+            apply.assert_called_once_with([12345])
+            run.assert_any_call("ufw","--force","delete","allow","22/tcp")
+            self.assertFalse((s.HOME/"pending").exists())
+
+    def test_auto(self):
+        a,b = config(),config()
+        for key in ("user","password","path"):
+            self.assertNotEqual(a[key],b[key])
+        self.assertNotEqual(a["port"],a["ssh"])
+        self.assertEqual(settings.normalize(a),a)
+
+    def test_invalid(self):
+        for opts in (dict(domain="localhost"),dict(domain="example.org;"),dict(panel_domain="bad\nx"),
+                     dict(port=22),dict(port=True),dict(ssh=8443),dict(ssh=1234,port=1234),
+                     dict(core="../../bad"),dict(path="../../test"),dict(admin="all;"),dict(gb=-1),
+                     dict(password="short"),dict(panel="bundled"),dict(extra=1)):
+            with self.subTest(opts),self.assertRaises(ValueError):
+                config(**opts)
+
+    def test_https(self):
+        c = config(admin="192.0.2.1",panel_domain="admin.example.com")
+        self.assertNotIn("ssl_certificate", render.nginx(c,False))
+        site = render.nginx(c)
+        for value in ("allow 192.0.2.1/32; deny all;", "127.0.0.1:8443", "/admin.example.com/fullchain.pem",c["path"]):
+            self.assertIn(value,site)
+        self.assertNotIn(c["password"],site)
+
+    def test_inbound(self):
+        c = config(gb=2,days=3)
+        data, link = render.inbound(c,"SECRET","PUBLIC")
+        self.assertNotIn("SECRET",link)
+        self.assertIn("pbk=PUBLIC",link)
+        client = json.loads(data["settings"])["clients"][0]
+        self.assertEqual(client["totalGB"],2**31)
+        self.assertIn(client["id"],link)
+        self.assertIn(json.loads(data["streamSettings"])["realitySettings"]["shortIds"][0],link)
+
+    def test_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root/"test.tar.gz"
+            with tarfile.open(archive, "w:gz") as t:
+                for n in ("x-ui/x-ui","x-ui/bin/xray-linux-amd64","x-ui/../../oops"):
+                    t.addfile(tarfile.TarInfo(n),io.BytesIO())
+            with patch.object(versions,"download",return_value=(archive,"v3.0.0")),self.assertRaises(ValueError):
+                versions.stage(config(),"amd64",root)
+            self.assertFalse((root/"oops").exists())
+
+    @patch.object(s,"active",return_value=False)
+    @patch.object(s,"rescue")
+    @patch.object(s,"ssh_apply",side_effect=RuntimeError)
+    @patch.object(s,"run")
+    def test_ssh_rollback(self,run,apply,rescue,active):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(s,"HOME",Path(tmp)):
+            with self.assertRaises(RuntimeError):
+                s.migrate(31122)
+            apply.assert_called_once_with([22,31122])
+            rescue.assert_called_once()
+            self.assertIn("--on-active=5m",run.call_args.args)
+
+    @patch.object(s,"run")
+    def test_no_confirmation(self, run):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(s,"HOME",Path(tmp)):
+            with self.assertRaises(ValueError):
+                s.confirm(11111)
+            run.assert_not_called()
+
+    def test_copy_and_restore(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.multiple(panel, HOME=root,UI=root/"ui",DB=root/"db",STATE=root/"state.json",
+                                LINK=root/"link",NG=root/"nginx"),patch.object(panel,"run"), \
+                    patch.object(panel,"reload_web"),patch.object(panel,"health"):
+                panel.UI.mkdir()
+                panel.DB.mkdir()
+                panel.save(config())
+                (panel.UI/"x-ui").write_text("bin")
+                db = panel.DB/"x-ui.db"
+                db.write_text("before")
+                dest = panel.snapshot()
+                db.write_text("after")
+                panel.restore(dest)
+                self.assertEqual(db.read_text(),"before")
+
+    def test_update_failure(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(panel,"HOME",Path(tmp)), \
+                patch.object(panel,"run",return_value="Xray 26.1.1"),patch.object(panel,"snapshot",return_value="old"), \
+                patch.object(versions,"stage",return_value=("dir","exe")),patch.object(panel.shutil,"copy2"), \
+                patch.object(panel,"health",side_effect=RuntimeError),patch.object(panel,"restore") as restore:
+            with self.assertRaises(RuntimeError):
+                panel.update(config(core="latest"),False,True)
+            restore.assert_called_once_with("old")
+
+    def test_languages(self):
+        for lang,expected in (("ru","Да"),("en","Yes")):
+            with patch.object(settings,"LANG",lang):
+                self.assertEqual(settings.tr("Да","Yes"),expected)

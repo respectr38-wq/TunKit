@@ -1,0 +1,74 @@
+# Xray AutoDeploy · preview
+
+[Русский](README.md) · [VPS test checklist](tests/VPS.md)
+
+Install 3x-ui, Xray-core, VLESS REALITY Vision, Nginx, Certbot, UFW and Fail2ban with an interactive wizard or JSON. The panel binds to 127.0.0.1:20530 behind an HTTPS reverse proxy. REALITY forwards ordinary HTTPS requests on 443 to the local Nexora API demo on 8443. Without VPN, Nginx listens on 443 directly.
+
+**Use a disposable VPS with a provider console and disk snapshot.** Full Linux deployment is unverified. Targets include Ubuntu 22.04, 24.04, 26.04 LTS and Debian 12 and 13 on amd64 and arm64. Requires systemd, Python 3.10+, apt, SSH on 22, two free GiB and direct public IPv4. Avoid hosts with other services, Docker, custom nftables or UFW rules. SSH can disconnect during migration.
+
+## Setup
+
+1. Point an unproxied A record at the VPS public IPv4. Use AAAA only with working IPv6. Repeat for an optional separate panel domain.
+2. Allow TCP ports 22, 80, 443, the new SSH port and the panel port at your provider. The wizard shows the ports before confirmation. Restrict admin ports to your IP where possible.
+3. Copy the project to a directory writable only by the administrator. Enter the directory. Install missing prerequisites with `sudo apt update && sudo apt install python3 ca-certificates`.
+4. Preview the sample and launch the wizard. Use your own domain. Random values change on each run.
+
+```bash
+bash install.sh --lang en --dry-run --config config.example.json
+sudo bash install.sh --lang en
+```
+
+Press Enter for defaults. Blank credentials and paths are generated. Port 0 selects a random port. SSH 22 keeps the original port. The optional admin setting accepts an IP or CIDR. By default any address can reach the panel. Enable 2FA in 3x-ui after signing in.
+
+**Keep the original SSH session open and do not reboot.** Connect in a second window within five minutes. Replace PORT, USER and HOST.
+
+```bash
+ssh -p PORT USER@HOST
+sudo --preserve-env=SSH_CONNECTION xray-manager confirm
+```
+
+As root run `xray-manager confirm`. Confirmation closes 22. On timeout a transient systemd timer attempts to restore port 22. It does not survive reboots. If necessary use the provider console, open 22 at the provider and run `sudo xray-manager rescue`. Retry with `sudo xray-manager ssh`.
+
+## Versions and automation
+
+Select latest stable releases, latest panel with its bundled core or independent versions. Enter a tag, ? to list releases or + to include pre-releases. Downloads require SHA-256 metadata from [3x-ui](https://github.com/MHSanaei/3x-ui/releases) and [Xray-core](https://github.com/XTLS/Xray-core/releases). Earlier releases may lack digests or required CLI options -getListen and -getApiToken. Automatic provisioning needs a compatible inbound API. The manager only updates on request. Changes made directly in the web UI are outside its control.
+
+Profiles universal, podkop, sing-box, xray and mixed currently provide guidance for the same TCP Vision configuration. No combinations have been certified. Test Podkop with the actual router and sing-box build.
+
+```bash
+cp config.example.json server.local.json
+chmod 600 server.local.json
+nano server.local.json
+sudo bash install.sh --lang en --config server.local.json --yes
+```
+
+Using --yes accepts [Let's Encrypt terms](https://letsencrypt.org/repository/) and server changes. Registration uses no email. SSH confirmation remains separate. Set ssh to 22 for fully unattended deployment. Use only the example fields. Passwords must be 12–72 bytes. Use ASCII letters, numbers, underscores and hyphens for the path, username and client. Zero gb or days means unlimited.
+
+## Manager
+
+Run `sudo xray-manager --lang en` or append a command.
+
+| Command | Action |
+|---|---|
+| status, logs, restart | Diagnostics, journal or restart |
+| show | Reveal saved password, client link and QR |
+| versions, panel, core, both | Check releases, update or downgrade |
+| backup, restore | Local snapshot with brief downtime or restore by number |
+| password, path, access | Change credentials, path, panel port, domain or allowed network |
+| ping, renew | Toggle ping responses or renew eligible certificates |
+| uninstall | Restore SSH 22, disable UFW and remove project files after backup |
+
+Stage log at /var/log/xray-autodeploy.log. Secrets and backups under /var/lib/xad include state.json and client.txt. The panel CLI receives passwords as process arguments. Use a single-admin machine. Never publish configs, logs or archives. Saved credentials may become stale after direct panel edits. Backups cover panel files, core, database, configuration and URI. Restore preserves current network settings. Keep a separate VPS snapshot and monitor free disk space.
+
+Failed setup attempts to remove managed files. Packages, certificates and renewals, logs and private /var/lib/xad-archive-* directories may remain. Uninstall restores original UFW files. Avoid manual firewall changes. Interrupted setup cannot resume automatically. Recover from the VPS snapshot after power failure.
+
+## Checks
+
+```bash
+python3 -m unittest -v
+bash -n install.sh
+node --check site/app.js
+docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:24.04 bash tests/integration.sh
+```
+
+Docker is only needed for the isolated integration test. GitHub Actions runs unit tests on push and pull requests. Start Disposable Linux smoke test manually to exercise the real components using a temporary certificate without live DNS, SSH or UFW changes.
