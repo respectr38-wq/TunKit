@@ -1,5 +1,6 @@
 import os
 import json
+import ipaddress
 import platform
 import re
 import shutil
@@ -155,6 +156,21 @@ def ufw_rules():
     return [line for line in run("ufw", "show", "added").splitlines() if line.startswith("ufw ")]
 
 
+def ufw_rule_signature(args):
+    args = list(map(str, args))
+    if "comment" in args:
+        args = args[:args.index("comment")]
+    if args[:2] == ["allow", "in"]:
+        args.pop(1)
+    if len(args) == 2:
+        return tuple(args)
+    if len(args) == 9 and args[:2] == ["allow", "from"] and args[3:6] == ["to", "any", "port"] and args[7] == "proto":
+        if args[2] == "any":
+            return ("allow", f"{args[6]}/{args[8]}")
+        return ("allow", str(ipaddress.ip_network(args[2], strict=False)), args[6], args[8])
+    return tuple(args)
+
+
 def managed_ufw_rule(args, delete=False):
     ledger = HOME/"ufw-managed.json"
     records = json.loads(ledger.read_text()) if ledger.exists() else {}
@@ -165,7 +181,7 @@ def managed_ufw_rule(args, delete=False):
             if rule in before:
                 run("ufw", "--force", "delete", *shlex.split(rule)[1:])
         records.pop(key, None)
-    elif not records.get(key) or not all(rule in before for rule in records[key]):
+    elif not any(ufw_rule_signature(shlex.split(rule)[1:]) == ufw_rule_signature(args) for rule in before):
         run("ufw", *args)
         existing_owned = set(records.get(key, [])) & set(before)
         records[key] = sorted(existing_owned | (set(ufw_rules()) - set(before)))
