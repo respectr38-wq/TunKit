@@ -4,6 +4,7 @@ import re
 import secrets
 import socket
 import string
+import sys
 from getpass import getpass
 from pathlib import Path
 
@@ -186,6 +187,8 @@ def random_text(n):
 def free(port):
     try:
         with socket.socket() as sock:
+            if sys.platform == "linux":
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("", port))
         return True
     except OSError:
