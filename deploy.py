@@ -95,7 +95,9 @@ def summary(c, original=None):
             ports = sorted(ports + [c["ssh"]])
         elif (s.HOME/"ssh-target").exists():
             ports = s.final_ports(ports, s.saved_source(), c["ssh"])
-    print("SSH", ", ".join(map(str, ports)), " / Ping", tr("разрешён", "enabled") if c["ping"] else tr("отключён", "disabled"))
+    ping_status = tr("по правилам UFW", "existing UFW policy") if (s.HOME/"ufw-preserve").exists() else (
+        tr("разрешён", "enabled") if c["ping"] else tr("отключён", "disabled"))
+    print("SSH", ", ".join(map(str, ports)), " / Ping", ping_status)
     if c["vpn"]:
         print("VPN", c["profile"], " / VLESS + REALITY + TCP + Vision")
         print(tr("Трафик", "Traffic"), f"{c['gb']} GiB" if c["gb"] else tr("без лимита", "unlimited"))
@@ -132,7 +134,9 @@ def cleanup():
         s.rescue()
     if s.UNIT.exists():
         s.run("systemctl", "disable", "--now", "x-ui")
-    if (s.HOME/"ufw").exists():
+    if (s.HOME/"ufw-preserve").exists():
+        s.remove_managed_ufw_rules()
+    elif (s.HOME/"ufw").exists():
         restore_active = (s.HOME/"ufw-active").exists()
         if not restore_active:
             s.run("ufw", "--force", "disable")
@@ -180,10 +184,12 @@ def install(c, original, external_f2b):
             print(tr("[3/6] Установка зависимостей", "[3/6] Installing dependencies"), flush=True)
             if external_f2b:
                 (s.HOME/"external-fail2ban").touch()
+            if s.existing_ufw():
+                (s.HOME/"ufw-preserve").touch()
+                print(tr("Существующий UFW: сохраняем правила, политики и состояние ping.",
+                         "Existing UFW: keeping rules, policies and ping settings."), flush=True)
             s.packages(external_f2b)
             s.check_services()
-            if s.existing_ufw(original):
-                (s.HOME/"ufw-active").touch()
             shutil.copy2("/etc/default/ufw", s.HOME/"ufw-default")
             shutil.copytree("/etc/ufw", s.HOME/"ufw-copy")
             (s.HOME/"ufw-copy").rename(s.HOME/"ufw")

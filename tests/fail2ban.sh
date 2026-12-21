@@ -46,3 +46,20 @@ printf 'Port 23232\nPort 24242\n' >/etc/ssh/sshd_config.d/provider.conf
 sed -i 's/^port = 22$/port = 23232,24242/' /etc/fail2ban/jail.d/provider.local
 fail2ban-client reload
 PYTHONPATH=/src python3 -B tests/ssh_migration.py
+ufw allow 80/tcp comment 'Existing HTTP rule'
+ufw deny from 203.0.113.8 to any port 25 proto tcp
+python3 -B - <<'PY'
+import system_ops as s
+
+original = s.ufw_rules()
+assert s.existing_ufw()
+s.managed_ufw_rule(("allow", "80/tcp"))
+assert s.ufw_rules() == original
+s.managed_ufw_rule(("allow", "443/tcp"))
+s.managed_ufw_rule(("allow", "from", "192.0.2.0/24", "to", "any", "port", 38452, "proto", "tcp"))
+s.run("ufw", "allow", "993/tcp")
+assert len(s.ufw_rules()) == len(original) + 3
+s.remove_managed_ufw_rules()
+assert s.ufw_rules() == original + ["ufw allow 993/tcp"], s.ufw_rules()
+assert s.run("ufw", "status").startswith("Status: inactive")
+PY

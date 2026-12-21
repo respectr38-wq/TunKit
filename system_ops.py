@@ -1,7 +1,9 @@
 import os
+import json
 import platform
 import re
 import shutil
+import shlex
 import socket
 import subprocess
 import time
@@ -143,23 +145,47 @@ def check_services(verbose=False):
         raise ValueError(tr("Конфликт служб", "Service conflicts") + "\n  " + "\n  ".join(issues))
 
 
-def existing_ufw(original):
+def existing_ufw():
     if not shutil.which("ufw"):
         return False
-    status = run("ufw", "status", "verbose")
-    rules = [line for line in run("ufw", "show", "added").splitlines() if line.startswith("ufw ")]
-    if "Status: inactive" in status and not rules:
-        return False
-    ports = set()
-    for rule in rules:
-        match = re.fullmatch(r"ufw allow (\d+)/tcp(?: comment .+)?", rule)
-        if not match:
-            raise ValueError("UFW: " + rule)
-        ports.add(int(match[1]))
-    if ("Status: active" not in status or "Default: deny (incoming), allow (outgoing)" not in status
-            or ports != {80, 443, *original}):
-        raise ValueError("Existing UFW rules / Уже настроен UFW")
-    return True
+    return run("ufw", "status").startswith("Status: active") or bool(ufw_rules())
+
+
+def ufw_rules():
+    return [line for line in run("ufw", "show", "added").splitlines() if line.startswith("ufw ")]
+
+
+def managed_ufw_rule(args, delete=False):
+    ledger = HOME/"ufw-managed.json"
+    records = json.loads(ledger.read_text()) if ledger.exists() else {}
+    key = shlex.join(list(map(str, args)))
+    before = ufw_rules()
+    if delete:
+        for rule in records.get(key, []):
+            if rule in before:
+                run("ufw", "--force", "delete", *shlex.split(rule)[1:])
+        records.pop(key, None)
+    elif key not in records or not all(rule in before for rule in records[key]):
+        run("ufw", *args)
+        records[key] = sorted(set(ufw_rules()) - set(before))
+    put(ledger, json.dumps(records), 0o600)
+
+
+def remove_managed_ufw_rules():
+    ledger = HOME/"ufw-managed.json"
+    if ledger.exists():
+        for key in json.loads(ledger.read_text()):
+            managed_ufw_rule(shlex.split(key), delete=True)
+
+
+def ssh_ufw(port, delete=False):
+    args = ("allow", f"{port}/tcp")
+    if (HOME/"ufw-preserve").exists():
+        managed_ufw_rule(args, delete)
+    elif delete:
+        run("ufw", "--force", "delete", *args)
+    else:
+        run("ufw", *args)
 
 
 def preflight(c, original, external_f2b):
@@ -189,7 +215,6 @@ def preflight(c, original, external_f2b):
         raise ValueError("Existing nginx / Уже установлен nginx")
     if not external_f2b and Path("/etc/fail2ban/jail.local").exists():
         raise ValueError("Fail2ban: /etc/fail2ban/jail.local")
-    existing_ufw(original)
     for port in (80, 443, 8443, 20530, c["port"], c["ssh"]):
         if port == 80 and Path("/var/lib/xad-packages").is_file() and active("nginx"):
             continue
@@ -204,16 +229,19 @@ def packages(external_f2b):
     os.environ["DEBIAN_FRONTEND"] = "noninteractive"
     run("apt-get", "update")
     extras = [] if external_f2b else ["fail2ban", "python3-systemd"]
-    run("apt-get", "install", "-y", "nginx", "certbot", "ufw", *extras,
+    firewall_package = [] if shutil.which("ufw") else ["ufw"]
+    run("apt-get", "install", "-y", "nginx", "certbot", *firewall_package, *extras,
         "qrencode", "openssl", "ca-certificates", "curl", "iproute2")
     Path("/var/lib/xad-packages").touch()
-    if "IPV6=yes" not in Path("/etc/default/ufw").read_text():
+    if not (HOME/"ufw-preserve").exists() and "IPV6=yes" not in Path("/etc/default/ufw").read_text():
         raise ValueError("UFW IPv6 disabled / IPv6 отключён в UFW")
     for path in BEFORE:
         shutil.copy2(path, HOME/path.name)
 
 
 def ping(enabled):
+    if (HOME/"ufw-preserve").exists():
+        raise ValueError(tr("Настройте ping вручную в существующем UFW", "Configure ping in the existing UFW configuration"))
     for path in BEFORE:
         original = (HOME/path.name).read_text()
         chain = "ufw6-before-input" if "6" in path.name else "ufw-before-input"
@@ -227,15 +255,22 @@ def ping(enabled):
 
 
 def panel_rule(c, delete=False):
+    rule = ("allow", "from", c["admin"] or "any", "to", "any", "port", c["port"], "proto", "tcp")
+    if (HOME/"ufw-preserve").exists():
+        managed_ufw_rule(rule, delete)
+        return
     args = ["--force", "delete"] if delete else []
-    run("ufw", *args, "allow", "from", c["admin"] or "any", "to", "any", "port", c["port"], "proto", "tcp")
+    run("ufw", *args, *rule)
 
 
 def firewall(c, original, external_f2b=False):
     if ssh_ports() != original:
         raise ValueError(tr("Порты SSH изменились перед включением UFW", "SSH ports changed before enabling UFW"))
     allowed = set(original)
-    existing = (HOME/"ufw-active").exists()
+    existing = (HOME/"ufw-preserve").exists()
+    if existing:
+        for port in (80, 443):
+            managed_ufw_rule(("allow", f"{port}/tcp"))
     if not existing:
         for port in allowed | {80, 443}:
             run("ufw", "allow", f"{port}/tcp")
@@ -243,7 +278,7 @@ def firewall(c, original, external_f2b=False):
     if not existing:
         run("ufw", "default", "deny", "incoming")
         run("ufw", "default", "allow", "outgoing")
-    ping(c["ping"])
+        ping(c["ping"])
     if not existing:
         run("ufw", "--force", "enable")
     if external_f2b:
@@ -373,15 +408,16 @@ def ssh_apply(ports):
 
 def rescue():
     original = saved_ports()
-    for port in original:
-        run("ufw", "allow", f"{port}/tcp")
+    if not (HOME/"ufw-preserve").exists():
+        for port in original:
+            ssh_ufw(port)
     if SSH.exists() or SOCKET.exists() or (HOME/"ssh-applied").exists():
         ssh_apply([])
         (HOME/"ssh-applied").unlink(missing_ok=True)
     target = HOME/"ssh-target"
     try:
         if target.exists():
-            run("ufw", "--force", "delete", "allow", f"{int(target.read_text())}/tcp")
+            ssh_ufw(int(target.read_text()), delete=True)
             target.unlink()
     finally:
         restore_ssh_jail()
@@ -417,7 +453,7 @@ def migrate(port):
         run("systemd-run", "--collect", "--unit="+TIMER, "--on-active=5m", MANAGER, "rescue")
         set_ssh_jail(both)
         put(HOME/"ssh-target", str(port), 0o600)
-        run("ufw", "allow", f"{port}/tcp")
+        ssh_ufw(port)
         (HOME/"ssh-applied").touch()
         ssh_apply(both)
     except BaseException:
@@ -437,7 +473,7 @@ def confirm(port):
         final = final_ports(saved_ports(), old, port)
         ssh_apply(final)
         set_ssh_jail(final)
-        run("ufw", "--force", "delete", "allow", f"{old}/tcp")
+        ssh_ufw(old, delete=True)
         run("systemctl", "stop", TIMER+".timer")
         (HOME/"pending").unlink()
     except BaseException:

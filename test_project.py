@@ -21,15 +21,12 @@ def config(**kw):
 
 class Project(unittest.TestCase):
     def test_existing_ufw_rules(self):
-        status = "Status: active\nDefault: deny (incoming), allow (outgoing), deny (routed)"
-        rules = "\n".join(f"ufw allow {p}/tcp comment 'Test'" for p in (48222, 80, 443))
         with patch.object(s.shutil,"which",return_value="/usr/sbin/ufw"), \
-                patch.object(s,"run",side_effect=[status,rules,status,rules+"\nufw allow 22/tcp",status,rules]):
-            self.assertTrue(s.existing_ufw([48222]))
-            with self.assertRaises(ValueError):
-                s.existing_ufw([48222])
-            with self.assertRaises(ValueError):
-                s.existing_ufw([22])
+                patch.object(s,"run",side_effect=["Status: active", "Status: inactive", "ufw deny 22/tcp",
+                                                 "Status: inactive", ""]):
+            self.assertTrue(s.existing_ufw())
+            self.assertTrue(s.existing_ufw())
+            self.assertFalse(s.existing_ufw())
 
     def test_socket_preflight_is_read_only(self):
         with patch.object(s,"put") as put:
