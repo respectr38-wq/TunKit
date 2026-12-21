@@ -43,7 +43,7 @@ def start_menu(preview=False):
         system = platform.freedesktop_os_release()["PRETTY_NAME"]
     except (OSError, KeyError):
         system = platform.system()
-    print("\n" + "=" * 54 + "\n  XRAY AUTODEPLOY    •    " + tr("Главное меню", "Main menu"))
+    print("\n" + "=" * 54 + "\n  TunKit    •    " + tr("Главное меню", "Main menu"))
     print("  " + system + "  /  " + platform.machine())
     print("  " + tr("Свободно на диске", "Free disk space"), shutil.disk_usage(ROOT).free // 2**30, "GiB")
     print("=" * 54)
@@ -335,7 +335,7 @@ MANAGER_GROUPS = (
 
 
 def manager_menu():
-    section("Xray AutoDeploy • Управление сервером", "Xray AutoDeploy • Server management")
+    section("TunKit • Управление сервером", "TunKit • Server management")
     actions = {"0": "exit"}
     for ru, en, entries in MANAGER_GROUPS:
         print("\n" + tr(ru, en))
@@ -464,7 +464,7 @@ def manage(c, cmd):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Xray AutoDeploy • RU / EN")
+    parser = argparse.ArgumentParser(description="TunKit • RU / EN")
     parser.add_argument("command",nargs="?",default="menu" if ROOT == s.APP else "install")
     parser.add_argument("--lang",choices=["ru","en"])
     parser.add_argument("--config", type=Path)

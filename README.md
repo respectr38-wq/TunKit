@@ -1,4 +1,4 @@
-# Xray AutoDeploy · предварительная версия
+# TunKit · предварительная версия
 
 [English](README.en.md) · [Проверка на VPS / VPS checklist](tests/VPS.md)
 
@@ -7,7 +7,7 @@
 На чистом тестовом VPS со снимком диска и доступом к консоли провайдера вставьте эту команду в терминал SSH.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/respectr38-wq/xray-autodeploy/main/bootstrap.sh) --lang ru
+bash <(curl -fsSL https://raw.githubusercontent.com/respectr38-wq/TunKit/main/bootstrap.sh) --lang ru
 ```
 
 Нужны Bash, curl и корневые сертификаты. Вход в GitHub не требуется. При запуске без root загрузчик использует sudo. Чтобы пройти меню без установки, добавьте только `--dry-run`. Параметр `--config` пропускает меню и читает готовый JSON.

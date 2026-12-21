@@ -26,7 +26,7 @@ main() {
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     curl -q -fsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 120 \
-        https://codeload.github.com/respectr38-wq/xray-autodeploy/tar.gz/refs/heads/main \
+        https://codeload.github.com/respectr38-wq/TunKit/tar.gz/refs/heads/main \
         -o "$work/project.tar.gz"
     tar -xzf "$work/project.tar.gz" --strip-components=1 --no-same-owner -C "$work"
     "${elevate[@]}" bash "$work/install.sh" "$@"

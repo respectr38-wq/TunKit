@@ -1,4 +1,4 @@
-# Xray AutoDeploy · preview
+# TunKit · preview
 
 [Русский](README.md) · [VPS test checklist](tests/VPS.md)
 
@@ -7,7 +7,7 @@
 Paste this command into an SSH terminal on a fresh test VPS with a disk snapshot and provider console access.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/respectr38-wq/xray-autodeploy/main/bootstrap.sh) --lang en
+bash <(curl -fsSL https://raw.githubusercontent.com/respectr38-wq/TunKit/main/bootstrap.sh) --lang en
 ```
 
 Requires Bash, curl and CA certificates. No GitHub login is needed. The bootstrap uses sudo when run as a regular user. Append only `--dry-run` to explore the menus without installing. Using `--config` skips the menus and reads a JSON file.
