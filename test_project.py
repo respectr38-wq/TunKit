@@ -216,6 +216,16 @@ class Project(unittest.TestCase):
                     redirect_stdout(io.StringIO()):
                 self.assertEqual(versions.choose(key, settings.tr), expected)
 
+    def test_preview_finds_config_relative_to_caller(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"caller-only.json"
+            path.write_text('{"domain":"vpn.caller.example","ssh":22}')
+            with patch.dict(s.os.environ, XAD_CALLER_DIRECTORY=tmp), \
+                    patch("sys.argv", ["install", "--dry-run", "--lang", "en", "--config", path.name]), \
+                    redirect_stdout(io.StringIO()) as out:
+                deploy.main()
+            self.assertIn("https://vpn.caller.example", out.getvalue())
+
     def test_preview(self):
         for language in ("ru", "en"):
             out = io.StringIO()

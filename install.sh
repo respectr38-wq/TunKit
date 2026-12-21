@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -eu
+export XAD_CALLER_DIRECTORY="$PWD"
 cd -- "$(dirname -- "$0")"
 if ! command -v python3 >/dev/null; then
     echo 'Install Python first / Установите Python: apt update && apt install python3'

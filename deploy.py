@@ -494,7 +494,11 @@ def main():
                     print(tr("Fail2ban уже работает. При смене порта обновим правило sshd.",
                              "Fail2ban is running. Changing the port will update the sshd jail."))
             if args.config:
-                c = normalize(json.loads(args.config.read_text(encoding="utf-8-sig")))
+                config_path = args.config
+                caller = os.environ.get("XAD_CALLER_DIRECTORY")
+                if caller and not config_path.is_absolute() and (Path(caller)/config_path).is_file():
+                    config_path = Path(caller)/config_path
+                c = normalize(json.loads(config_path.read_text(encoding="utf-8-sig")))
             else:
                 c = normalize(wizard(quick=mode == "quick"))
             summary(c, original)
