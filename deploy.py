@@ -72,7 +72,7 @@ def start_menu(preview=False):
         print(tr("Выберите доступный пункт меню.", "Choose an available menu option."))
 
 
-def summary(c):
+def summary(c, original=None):
     print(tr("\nПроверьте параметры", "\nReview settings"))
     def version(key):
         return {"latest": tr("последняя стабильная", "latest stable"),
@@ -81,7 +81,8 @@ def summary(c):
     print("3x-ui", version("panel"), " / Xray", version("core"))
     print(tr("Панель", "Panel"), f"https://{c['panel_domain']}:{c['port']}/…")
     print(tr("Доступ к панели", "Panel access"), c["admin"] or tr("с любого IP", "any IP"))
-    print("SSH", c["ssh"], " / Ping", tr("разрешён", "enabled") if c["ping"] else tr("отключён", "disabled"))
+    ports = (original or s.saved_ports()) if c["ssh"] == 22 else [c["ssh"]]
+    print("SSH", ", ".join(map(str, ports)), " / Ping", tr("разрешён", "enabled") if c["ping"] else tr("отключён", "disabled"))
     if c["vpn"]:
         print("VPN", c["profile"], " / VLESS + REALITY + TCP + Vision")
         print(tr("Трафик", "Traffic"), f"{c['gb']} GiB" if c["gb"] else tr("без лимита", "unlimited"))
@@ -94,11 +95,14 @@ def summary(c):
         print(tr("Без VPN порт 443 занимает Nginx.", "Without VPN nginx owns port 443."))
 
 
-def confirm_plan(c):
+def confirm_plan(c, original=(22,)):
+    required = {80, 443, c["port"], *original}
+    if c["ssh"] != 22:
+        required.add(c["ssh"])
     print(tr("Используйте чистый VPS со снимком и доступом к консоли. Установщик настроит UFW и Fail2ban.\n"
              "У хостера разрешите входящие TCP-порты",
              "Use a fresh VPS with a snapshot and console access. Setup configures UFW and Fail2ban.\n"
-             "Allow these inbound TCP ports at your provider"), ", ".join(map(str, sorted({22,80,443,c["port"],c["ssh"]}))))
+             "Allow these inbound TCP ports at your provider"), ", ".join(map(str, sorted(required))))
     if c["ssh"] != 22:
         print(tr("Не закрывайте текущий сеанс. После установки за 5 минут подтвердите вход через новый порт.\n"
                  "Без подтверждения таймер попытается вернуть SSH на 22.",
@@ -134,10 +138,10 @@ def cleanup():
     print(tr("Архив и секреты", "Archive and credentials"), dest)
 
 
-def install(c):
+def install(c, original):
     print(tr("[1/6] Проверка сервера, портов и DNS", "[1/6] Checking server, ports and DNS"), flush=True)
     logging.info("preflight")
-    s.preflight(c)
+    s.preflight(c, original)
     arch = s.run("dpkg","--print-architecture")
     if arch not in ("amd64","arm64"):
         raise ValueError(arch)
@@ -149,6 +153,7 @@ def install(c):
             raise ValueError(tr("Для автонастройки нужен релиз с -getApiToken", "Automatic setup requires -getApiToken"))
         s.HOME.mkdir(mode=0o700)
         try:
+            s.put(s.HOME / "original-ssh-ports", " ".join(map(str, original)), 0o600)
             logging.info("dependencies")
             print(tr("[3/6] Установка зависимостей", "[3/6] Installing dependencies"), flush=True)
             s.packages()
@@ -163,7 +168,7 @@ def install(c):
             s.put(s.MANAGER, '#!/bin/sh\nexec /bin/bash /opt/xray-autodeploy/install.sh "$@"\n', 0o755)
             logging.info("UFW and Fail2ban")
             print(tr("[4/6] Настройка UFW и защиты SSH", "[4/6] Configuring UFW and SSH protection"), flush=True)
-            s.firewall(c)
+            s.firewall(c, original)
             logging.info("nginx and ACME")
             print(tr("[5/6] Настройка сайта и выпуск сертификатов", "[5/6] Setting up website and certificates"), flush=True)
             panel.web(c)
@@ -242,7 +247,10 @@ def manage(c, cmd):
     elif cmd == "confirm":
         s.confirm(c["ssh"])
     elif cmd == "ssh":
-        if s.SSH.exists() or s.run("ss","-Hltn","sport = :22") == "":
+        if c["ssh"] == 22:
+            print(tr("Смена SSH не запланирована", "No SSH migration scheduled"))
+            return
+        if s.SSH.exists() or s.preserve_ssh(s.ssh_ports()):
             raise ValueError("SSH")
         s.migrate(c["ssh"])
     elif cmd == "show":
@@ -312,7 +320,7 @@ def manage(c, cmd):
             panel.restore(old)
             raise
     elif cmd == "uninstall":
-        if ask("Удалить сервисы и вернуть SSH 22? Введите DELETE", "Remove services and restore SSH 22? Type DELETE") == "DELETE":
+        if ask("Удалить сервисы и восстановить исходные настройки SSH? Введите DELETE", "Remove services and restore original SSH settings? Type DELETE") == "DELETE":
             panel.snapshot()
             cleanup()
     else:
@@ -332,21 +340,34 @@ def main():
                                  else "en" if input("1 Русский • 2 English [1] > ") == "2" else "ru")
     try:
         if args.command == "install":
-            if args.config:
-                c = normalize(json.loads(args.config.read_text(encoding="utf-8-sig")))
-            else:
+            if not args.config:
                 mode = start_menu(args.dry_run)
                 if mode == "exit":
                     return
                 if mode not in ("quick", "guided"):
                     os.execv(s.MANAGER, [str(s.MANAGER), mode, "--lang", settings.LANG])
                     return
-                c = normalize(wizard(quick=mode == "quick"))
-            summary(c)
+            original = [22]
+            keep = False
+            if not args.dry_run and sys.platform == "linux" and os.geteuid() == 0:
+                os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                original = s.ssh_ports()
+                keep = s.preserve_ssh(original)
+                if keep:
+                    print(tr("Обнаружена особая настройка SSH. Сохраняем текущие порты без изменения",
+                             "Custom SSH configuration detected. Keeping existing ports unchanged"),
+                          ", ".join(map(str, original)))
+            if args.config:
+                c = normalize(json.loads(args.config.read_text(encoding="utf-8-sig")))
+            else:
+                c = normalize(wizard(quick=mode == "quick", keep_ssh=keep))
+            if keep:
+                c["ssh"] = 22  # Existing config convention: keep the current SSH setup.
+            summary(c, original)
             if args.dry_run:
                 print(tr("Предпросмотр завершён. Установка не запускалась.", "Preview complete. No installation performed."))
                 return
-            if not args.yes and not confirm_plan(c):
+            if not args.yes and not confirm_plan(c, original):
                 return
         elif args.dry_run:
             raise ValueError("--dry-run: install only")
@@ -362,7 +383,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             logging.info("start")
             if args.command == "install":
-                install(c)
+                install(c, original)
             elif args.command == "rescue":
                 if (s.HOME/"pending").exists():
                     s.rescue()

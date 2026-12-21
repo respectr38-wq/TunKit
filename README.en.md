@@ -23,12 +23,14 @@ Review the summary and allow the listed ports at your provider. Press **1** to s
 
 Install 3x-ui, Xray-core, VLESS REALITY Vision, Nginx, Certbot, UFW and Fail2ban with an interactive wizard or JSON. The panel binds to 127.0.0.1:20530 behind an HTTPS reverse proxy. REALITY forwards ordinary HTTPS requests on 443 to the local Nexora API demo on 8443. Without VPN, Nginx listens on 443 directly.
 
-**Use a disposable VPS with a provider console and disk snapshot.** Full Linux deployment is unverified. Targets include Ubuntu 22.04, 24.04, 26.04 LTS and Debian 12 and 13 on amd64 and arm64. Requires systemd, Python 3.10+, apt, SSH on 22, two free GiB and direct public IPv4. Avoid hosts with other services, Docker, custom nftables or UFW rules. SSH can disconnect during migration.
+**Use a disposable VPS with a provider console and disk snapshot.** Full Linux deployment is unverified. Targets include Ubuntu 22.04, 24.04, 26.04 LTS and Debian 12 and 13 on amd64 and arm64. Requires systemd, Python 3.10+, apt, running OpenSSH, two free GiB and direct public IPv4. Avoid hosts with other services, Docker, custom nftables or UFW rules. SSH can disconnect during migration.
 
 ## Setup
 
+Installation checks live OpenSSH and ssh.socket listeners. Custom SSH ports, multiple listeners and nonstandard port configurations are preserved even when JSON requests a change. In this case there is no need to open 22 or confirm a migration. The confirmation instructions below only apply when moving from 22. Dry runs skip live SSH detection.
+
 1. Point an unproxied A record at the VPS public IPv4. Use AAAA only with working IPv6. Repeat for an optional separate panel domain.
-2. Allow TCP ports 22, 80, 443, the new SSH port and the panel port at your provider. The wizard shows the ports before confirmation. Restrict admin ports to your IP where possible.
+2. Allow TCP ports 80, 443, current SSH ports, the new SSH port (if changing) and the panel port at your provider. The wizard shows the ports before confirmation. Restrict admin ports to your IP where possible.
 3. Copy the project to a directory writable only by the administrator. Enter the directory. Install missing prerequisites with `sudo apt update && sudo apt install python3 ca-certificates`.
 4. Preview the sample and launch the wizard. Use your own domain. Random values change on each run.
 
@@ -85,7 +87,7 @@ Run `sudo xray-manager --lang en` or append a command.
 | backup, restore | Local snapshot with brief downtime or restore by number |
 | password, path, access | Change credentials, path, panel port, domain or allowed network |
 | ping, renew | Toggle ping responses or renew eligible certificates |
-| uninstall | Restore SSH 22, disable UFW and remove project files after backup |
+| uninstall | Restore original SSH settings, disable UFW and remove project files after backup |
 
 Stage log at /var/log/xray-autodeploy.log. Secrets and backups under /var/lib/xad include state.json and client.txt. The panel CLI receives passwords as process arguments. Use a single-admin machine. Never publish configs, logs or archives. Saved credentials may become stale after direct panel edits. Backups cover panel files, core, database, configuration and URI. Restore preserves current network settings. Keep a separate VPS snapshot and monitor free disk space.
 

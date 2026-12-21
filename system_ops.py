@@ -52,15 +52,58 @@ def check_dns(domain):
         raise ValueError(tr("Проверьте A/AAAA. Нужен прямой IPv4 без NAT.", "Check A/AAAA. Direct IPv4 required, NAT unsupported."))
 
 
-def preflight(c):
+def ssh_ports():
+    """Use live listeners, including ssh.socket before sshd accepts a connection."""
+    listeners = set()
+    ports = set()
+    for line in run("ss", "-Hlnpt").splitlines():
+        fields = line.split()
+        if len(fields) < 5:
+            continue
+        number = fields[3].rsplit(":", 1)[-1]
+        if number.isdecimal():
+            listeners.add(int(number))
+            if '"sshd",' in line:
+                ports.add(int(number))
+    if active("ssh.socket"):
+        listen = run("systemctl", "show", "ssh.socket", "-p", "Listen", "--value")
+        sockets = {int(p) for p in re.findall(r"(?:^|[:\s])(\d+)\s+\(Stream\)", listen)}
+        if not sockets or not sockets <= listeners:
+            raise ValueError(tr("Не удалось проверить порты ssh.socket. Проверьте systemctl status ssh.socket",
+                                "Cannot verify ssh.socket listeners. Check systemctl status ssh.socket"))
+        ports.update(sockets)
+    if not ports:
+        raise ValueError(tr("Не найден слушающий порт OpenSSH. Проверьте ss -ltnp",
+                            "No OpenSSH listener found. Check ss -ltnp"))
+    session = os.getenv("SSH_CONNECTION", "").split()
+    if session and session[-1] not in {str(p) for p in ports}:
+        raise ValueError(tr("Порт текущего сеанса SSH не найден среди слушающих портов",
+                            "Current SSH session port is missing from listeners"))
+    return sorted(ports)
+
+
+def preserve_ssh(ports):
+    if ports != [22]:
+        return True
+    configured = re.findall(r"^port\s+(\d+)", run("sshd", "-T"), re.M | re.I)
+    return configured != ["22"]
+
+
+def saved_ports():
+    path = HOME / "original-ssh-ports"
+    return list(map(int, path.read_text().split())) if path.exists() else [22]
+
+
+def preflight(c, original):
     osinfo = platform.freedesktop_os_release()
     if osinfo["VERSION_ID"] not in {"ubuntu": ["22.04", "24.04", "26.04"], "debian": ["12", "13"]}.get(osinfo["ID"], []):
         raise ValueError(str(osinfo))
     print(osinfo["PRETTY_NAME"], platform.machine(), shutil.disk_usage("/").free // 2**20, "MiB")
     if shutil.disk_usage("/").free < 2**31 or not active("ssh.service") and not active("ssh.socket"):
         raise ValueError("Disk / SSH")
-    if re.findall(r"^port \d+", run("sshd","-T"), re.M) != ["port 22"]:
-        raise ValueError("SSH must use port 22 / Требуется SSH на 22")
+    if ssh_ports() != original or (c["ssh"] != 22 and preserve_ssh(original)):
+        raise ValueError(tr("Настройки SSH изменились. Запустите мастер повторно.",
+                            "SSH settings changed. Restart the wizard."))
     for p in (UI, DB, APP, HOME, WWW, NG, SSH, SOCKET, JAIL, HOOK, UNIT, MANAGER,
               Path("/etc/fail2ban/jail.local")):
         if p.exists() or p.is_symlink():
@@ -112,15 +155,20 @@ def panel_rule(c, delete=False):
     run("ufw", *args, "allow", "from", c["admin"] or "any", "to", "any", "port", c["port"], "proto", "tcp")
 
 
-def firewall(c):
-    for port in set([22, 80, 443, c["ssh"]]):
+def firewall(c, original):
+    if ssh_ports() != original:
+        raise ValueError(tr("Порты SSH изменились перед включением UFW", "SSH ports changed before enabling UFW"))
+    allowed = set(original)
+    if c["ssh"] != 22:
+        allowed.add(c["ssh"])
+    for port in allowed | {80, 443}:
         run("ufw", "allow", f"{port}/tcp")
     panel_rule(c)
     run("ufw", "default", "deny", "incoming")
     run("ufw", "default", "allow", "outgoing")
     ping(c["ping"])
     run("ufw", "--force", "enable")
-    ports = "22" if c["ssh"] == 22 else f"22,{c['ssh']}"
+    ports = ",".join(map(str, sorted(allowed)))
     put(JAIL, f"[sshd]\nenabled = true\nbackend = systemd\nport = {ports}\nmaxretry = 5\nbantime = 600\n")
     run("systemctl", "enable", "fail2ban")
     run("systemctl", "restart", "fail2ban")
@@ -148,7 +196,10 @@ def ssh_apply(ports):
 
 
 def rescue():
-    run("ufw", "allow", "22/tcp", check=False)
+    for port in saved_ports():
+        run("ufw", "allow", f"{port}/tcp")
+    if saved_ports() != [22]:
+        return
     ssh_apply([])
     (HOME/"pending").unlink(missing_ok=True)
 

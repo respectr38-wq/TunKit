@@ -62,7 +62,7 @@ def domain(c, key):
              "Enter your domain name without spaces, port or slashes."))
 
 
-def wizard(quick=False):
+def wizard(quick=False, keep_ssh=False):
     c = DEFAULT.copy()
     c["profile"] = "universal"
     print(tr("\nШаг 1. Домен сайта и VPN", "\nStep 1. Website and VPN domain"))
@@ -138,14 +138,15 @@ def wizard(quick=False):
         field(c, "admin", tr("Ваш внешний IP или сеть", "Your public IP or network"), "203.0.113.8",
               tr("Проверьте IP или сеть CIDR, например 203.0.113.0/24.",
                  "Check the IP or CIDR network, e.g. 203.0.113.0/24."))
-    print(tr("SSH — подключение к серверу через терминал. При смене порта оставьте первое окно открытым.\n"
+    if not keep_ssh:
+        print(tr("SSH — подключение к серверу через терминал. При смене порта оставьте первое окно открытым.\n"
              "На проверку входа во втором окне будет 5 минут. Разрешите новый порт у хостера заранее.",
              "SSH connects your terminal to the server. Keep this window open if changing the port.\n"
              "Allow the new port at your provider first. You will have 5 minutes to confirm in another terminal."))
-    ssh = pick(tr("Порт SSH", "SSH port"),
+    ssh = 3 if keep_ssh else pick(tr("Порт SSH", "SSH port"),
                tr("Выбрать свободный порт автоматически", "Pick a free port automatically"),
                tr("Указать свой порт", "Enter a port"),
-               tr("Оставить 22 — если не можете менять правила у хостера", "Keep 22 if you cannot change provider rules"))
+               tr("Оставить текущий порт SSH (обычно 22)", "Keep the current SSH port (usually 22)"))
     if ssh == 2:
         field(c, "ssh", tr("Новый порт SSH", "New SSH port"), "49217", port_error)
     elif ssh == 3:

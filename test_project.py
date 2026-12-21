@@ -20,6 +20,39 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_detect_live_ssh(self):
+        listeners = ('LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=123,fd=3))\n'
+                     'LISTEN 0 128 [::]:2222 [::]:* users:(("sshd",pid=123,fd=4))\n'
+                     'LISTEN 0 128 *:80 *:* users:(("nginx",pid=124,fd=4))')
+        with patch.dict(s.os.environ, SSH_CONNECTION="192.0.2.1 55555 192.0.2.2 2222"), \
+                patch.object(s,"active",return_value=False), patch.object(s,"run",return_value=listeners):
+            self.assertEqual(s.ssh_ports(), [2222])
+            self.assertTrue(s.preserve_ssh([2222]))
+
+    def test_systemd_ssh_listener(self):
+        with patch.dict(s.os.environ, SSH_CONNECTION=""), patch.object(s,"active",return_value=True), \
+                patch.object(s,"run",side_effect=["LISTEN 0 128 *:2200 *:* users:((\"systemd\",pid=1,fd=4))",
+                                                 "[::]:2200 (Stream)"]):
+            self.assertEqual(s.ssh_ports(), [2200])
+        with patch.object(s,"run",side_effect=["port 22\nport 22","port 22"]):
+            self.assertTrue(s.preserve_ssh([22]))
+            self.assertFalse(s.preserve_ssh([22]))
+
+    def test_unknown_ssh_stops(self):
+        with patch.object(s,"active",return_value=False),patch.object(s,"run",return_value=""):
+            with self.assertRaises(ValueError):
+                s.ssh_ports()
+
+    def test_custom_ssh_firewall(self):
+        with patch.object(s,"ssh_ports",return_value=[2222,2223]),patch.object(s,"run") as run, \
+                patch.object(s,"ping"),patch.object(s,"put") as put:
+            s.firewall(config(ssh=22,port=38452),[2222,2223])
+            rules = [a.args[-1] for a in run.call_args_list if a.args[:2]==("ufw","allow")]
+            self.assertIn("2222/tcp",rules)
+            self.assertIn("2223/tcp",rules)
+            self.assertNotIn("22/tcp",rules)
+            self.assertIn("port = 2222,2223",put.call_args.args[1])
+
     def test_public_interactive_preview(self):
         for language in ("ru", "en"):
             for answers, profile in [
