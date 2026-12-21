@@ -286,7 +286,7 @@ class Project(unittest.TestCase):
         self.assertNotIn(c["password"],site)
 
     def test_inbound(self):
-        c = config(gb=2,days=3, fingerprint="firefox", panel_domain="panel.example.org")
+        c = config(gb=2,days=3, panel_domain="panel.example.org")
         data, link = render.inbound(c,"SECRET","PUBLIC")
         self.assertNotIn("SECRET",link)
         self.assertIn("pbk=PUBLIC",link)

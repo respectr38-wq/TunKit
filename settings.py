@@ -79,7 +79,6 @@ def wizard(quick=False):
              "and your VPS public IPv4. Disable proxying. Only use AAAA with working IPv6."))
     domain(c, "domain")
     if quick:
-        c["fingerprint"] = "firefox"
         return c
     section("Шаг 2. Версии программ и тип клиента", "Step 2. Software versions and client type")
     mode = versions.menu(tr, tr("Как установить панель 3x-ui и ядро Xray?", "How should we install 3x-ui and Xray?"), [

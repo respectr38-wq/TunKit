@@ -13,7 +13,7 @@
   "admin": "",
   "ping": false,
   "vpn": true,
-  "fingerprint": "chrome",
+  "fingerprint": "firefox",
   "client": "user1",
   "gb": 0,
   "days": 0

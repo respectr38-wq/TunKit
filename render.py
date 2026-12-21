@@ -63,7 +63,7 @@ def share_address(domain, port=443):
 
 def inbound(c, private, public):
     uid, sid, domain = str(uuid.uuid4()), secrets.token_hex(8), c["domain"]
-    fingerprint = c.get("fingerprint", "chrome")
+    fingerprint = c.get("fingerprint", "firefox")
     client = dict(id=uid, email=c["client"], enable=True, flow="xtls-rprx-vision",
                   totalGB=c["gb"] * 2**30, subId=secrets.token_hex(8), limitIp=0,
                   expiryTime=int((time.time()+86400*c["days"])*1000) if c["days"] else 0)
