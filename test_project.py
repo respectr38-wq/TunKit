@@ -47,6 +47,7 @@ class Project(unittest.TestCase):
         self.assertIn("listen 127.0.0.1:8446", render.nginx(c))
         payload, _ = render.inbound(c, "private", "public")
         self.assertEqual(json.loads(payload["streamSettings"])["realitySettings"]["dest"], "127.0.0.1:8446")
+        self.assertEqual(json.loads(payload["streamSettings"])["realitySettings"]["target"], "127.0.0.1:8446")
 
     def test_existing_ufw_rules(self):
         with patch.object(s.shutil,"which",return_value="/usr/sbin/ufw"), \
@@ -320,6 +321,7 @@ class Project(unittest.TestCase):
                 first, second = db.execute("SELECT stream_settings FROM inbounds ORDER BY id").fetchall()
                 self.assertEqual(json.loads(first[0])["externalProxy"][0]["dest"], "api.example.com")
                 self.assertEqual(json.loads(first[0])["realitySettings"]["dest"], "127.0.0.1:8444")
+                self.assertEqual(json.loads(first[0])["realitySettings"]["target"], "127.0.0.1:8444")
                 self.assertEqual(second[0], stream)
                 db.execute("ALTER TABLE inbounds ADD COLUMN share_addr_strategy TEXT DEFAULT 'node'")
                 db.execute("ALTER TABLE inbounds ADD COLUMN share_addr TEXT DEFAULT ''")

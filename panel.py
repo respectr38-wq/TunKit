@@ -211,9 +211,14 @@ def repair_share_address(c):
             if stream.get("security") != "reality" or not owns_inbound:
                 continue
             address = share_address(c["domain"], port)
-            if stream.get("externalProxy") != address:
-                stream["externalProxy"] = address
-                db.execute("UPDATE inbounds SET stream_settings = ? WHERE id = ?", (json.dumps(stream), inbound_id))
+            stream["externalProxy"] = address
+            reality = stream.get("realitySettings", {})
+            target = reality.get("target") or reality.get("dest")
+            if target:
+                reality["target"] = reality["dest"] = target
+            updated_stream = json.dumps(stream)
+            if updated_stream != stream_settings:
+                db.execute("UPDATE inbounds SET stream_settings = ? WHERE id = ?", (updated_stream, inbound_id))
             if supports_share_address:
                 db.execute(
                     "UPDATE inbounds SET share_addr_strategy = ?, share_addr = ? WHERE id = ?",

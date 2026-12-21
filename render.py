@@ -67,7 +67,8 @@ def inbound(c, private, public):
     client = dict(id=uid, email=c["client"], enable=True, flow="xtls-rprx-vision",
                   totalGB=c["gb"] * 2**30, subId=secrets.token_hex(8), limitIp=0,
                   expiryTime=int((time.time()+86400*c["days"])*1000) if c["days"] else 0)
-    reality = dict(show=False, xver=0, dest=f"127.0.0.1:{c.get('site_port', 8443)}", serverNames=[domain],
+    target = f"127.0.0.1:{c.get('site_port', 8443)}"
+    reality = dict(show=False, xver=0, target=target, dest=target, serverNames=[domain],
                    privateKey=private, shortIds=[sid],
                    settings=dict(publicKey=public, fingerprint=fingerprint, serverName=domain, spiderX="/"))
     stream = dict(network="tcp", security="reality", realitySettings=reality,
