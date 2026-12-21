@@ -41,7 +41,17 @@ As root run `xray-manager confirm`. Confirmation closes 22. On timeout a transie
 
 ## Versions and automation
 
-Select latest stable releases, latest panel with its bundled core or independent versions. Enter a tag, ? to list releases or + to include pre-releases. Downloads require SHA-256 metadata from [3x-ui](https://github.com/MHSanaei/3x-ui/releases) and [Xray-core](https://github.com/XTLS/Xray-core/releases). Earlier releases may lack digests or required CLI options -getListen and -getApiToken. Automatic provisioning needs a compatible inbound API. The manager only updates on request. Changes made directly in the web UI are outside its control.
+Press **Enter** for the latest stable panel with its bundled core and the universal client profile. To choose versions separately, select **3**.
+
+| Number | 3x-ui panel | Xray core | Client |
+|---|---|---|---|
+| 1 | Latest stable | Bundled with panel | Universal |
+| 2 | Stable list | Latest stable | Podkop / OpenWrt |
+| 3 | Manual entry | Stable list | sing-box |
+| 4 | Include pre-releases | Manual entry | Xray |
+| 5 | — | Include pre-releases | Multiple types |
+
+Enter **0** in a release list or during manual entry to go back. Downloads require SHA-256 metadata from [3x-ui](https://github.com/MHSanaei/3x-ui/releases) and [Xray-core](https://github.com/XTLS/Xray-core/releases). Earlier releases may lack digests or required CLI options -getListen and -getApiToken. Automatic provisioning needs a compatible inbound API. The manager only updates on request. Changes made directly in the web UI are outside its control.
 
 Profiles universal, podkop, sing-box, xray and mixed currently provide guidance for the same TCP Vision configuration. No combinations have been certified. Test Podkop with the actual router and sing-box build.
 

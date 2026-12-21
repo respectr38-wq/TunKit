@@ -20,6 +20,37 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_enter_respects_confirmation_default(self):
+        with patch("builtins.input", return_value=""):
+            self.assertFalse(settings.yes("Начать?", "Start?"))
+            self.assertTrue(settings.yes("Продолжить?", "Continue?", True))
+
+    def test_wizard_menus(self):
+        for lang in ("ru", "en"):
+            for n, profile in enumerate(settings.PROFILES, 1):
+                answers = ["api.example.org", "9", "3", "3", "bad", "3.12.0", "2", "6", str(n), ""]
+                with patch.object(settings, "LANG", lang), patch("builtins.input", side_effect=answers), \
+                        redirect_stdout(io.StringIO()) as output:
+                    c = settings.wizard()
+                self.assertEqual((c["panel"], c["core"], c["profile"]), ("v3.12.0", "latest", profile))
+                self.assertIn("Клиент" if lang == "ru" else "A client", output.getvalue())
+
+    def test_wizard_defaults(self):
+        for answers in (["", "", ""], ["3", "", "", "", ""]):
+            with patch("builtins.input", side_effect=["api.example.org", *answers]), redirect_stdout(io.StringIO()):
+                c = settings.wizard()
+            self.assertEqual((c["panel"], c["core"], c["profile"]), ("latest", "bundled", "universal"))
+
+    def test_release_menus(self):
+        rows = [dict(tag_name=t, draft=False, prerelease=i==0, published_at="2026-01-01")
+                for i,t in enumerate(["v3.1.0-beta", "v3.0.0"])]
+        for key, answers, expected in [
+                ("panel", ["2", "99", "1"], "v3.0.0"),
+                ("core", ["4", "0", "3", "0", "5", "1"], "v3.1.0-beta")]:
+            with patch.object(versions, "api", return_value=rows), patch("builtins.input", side_effect=answers), \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(versions.choose(key, settings.tr), expected)
+
     def test_preview(self):
         for language in ("ru", "en"):
             out = io.StringIO()

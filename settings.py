@@ -24,7 +24,8 @@ def ask(ru, en, default=""):
 
 
 def yes(ru, en, default=False):
-    return ask(ru, en, "Y/n" if default else "y/N").lower() in ("y", "yes", "д", "да", "y/n")
+    answer = ask(ru, en, "Y/n" if default else "y/N")
+    return answer == "Y/n" or answer.lower() in ("y", "yes", "д", "да")
 
 
 def wizard():
@@ -32,18 +33,33 @@ def wizard():
     print(tr("Создайте A-запись на публичный IPv4 VPS без проксирования. AAAA нужна только при рабочем IPv6.",
              "Point an unproxied A record at the VPS public IPv4. Use AAAA only with working IPv6."))
     c["domain"] = ask("Домен, например api.example.org", "Domain, e.g. api.example.org")
-    print(tr("1 Последние стабильные • 2 Ядро из комплекта • 3 Выбрать отдельно",
-             "1 Latest stable • 2 Bundled core • 3 Select separately"))
-    mode = ask("Версии", "Versions", "2")
-    if mode == "1":
+    mode = versions.menu(tr, tr("Как установить панель 3x-ui и ядро Xray?", "How should we install 3x-ui and Xray?"), [
+        tr("Последние стабильные версии обоих компонентов — обновления выбираются отдельно",
+           "Latest stable versions of both components — selected independently"),
+        tr("Последняя панель с ядром из её комплекта — рекомендуем для первой установки",
+           "Latest panel with its bundled core — recommended for first-time setup"),
+        tr("Выбрать версию панели и ядра отдельно — если нужны конкретные версии",
+           "Choose panel and core separately — for specific version requirements"),
+    ], default="2")
+    if mode == 1:
         c["core"] = "latest"
-    elif mode == "3":
+    elif mode == 3:
         for key in ("panel", "core"):
             c[key] = versions.choose(key, tr)
-    elif mode != "2":
-        raise ValueError(mode)
-    print(" / ".join(PROFILES))
-    c["profile"] = ask("Клиент", "Client", "universal")
+    print(tr("\nКлиент — это приложение или роутер для подключения к VPN.",
+             "\nA client is the app or router you use to connect to the VPN."))
+    print(tr("Выбор влияет только на подсказки. Все варианты используют VLESS + REALITY + TCP + Vision.",
+             "This choice only changes the tips. All options use VLESS + REALITY + TCP + Vision."))
+    choice = versions.menu(tr, tr("Как вы будете подключаться?", "How will you connect?"), [
+        tr("Универсальный вариант — если пока не знаете, какое приложение выберете",
+           "Universal — if you are unsure which app you will use"),
+        tr("Podkop — через роутер с OpenWrt и Podkop", "Podkop — an OpenWrt router running Podkop"),
+        tr("sing-box — через приложение на базе sing-box", "sing-box — an app powered by sing-box"),
+        tr("Xray — через приложение на базе Xray", "Xray — an app powered by Xray"),
+        tr("Несколько типов клиентов — например, роутер и приложение на телефоне",
+           "Multiple client types — for example, a router and a phone app"),
+    ])
+    c["profile"] = PROFILES[choice-1]
     if yes("Настроить вручную? Enter для быстрой установки", "Customize? Enter for quick setup"):
         print(tr("Enter генерирует порты, логин, пароль и путь.", "Enter generates ports, username, password and path."))
         c["panel_domain"] = ask("Домен панели", "Panel domain", c["domain"])
