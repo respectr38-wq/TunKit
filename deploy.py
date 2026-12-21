@@ -13,21 +13,27 @@ import settings
 import system_ops as s
 import versions
 from render import nginx
-from settings import ROOT, tr, ask, yes, normalize, wizard
+from settings import ROOT, tr, ask, yes, normalize, wizard, section
 
 
-def report(c):
-    print(f"\nhttps://{c['panel_domain']}:{c['port']}/{c['path']}/")
-    print(tr("Логин панели", "Panel username"), c["user"])
-    print(tr("Пароль панели", "Panel password"), c["password"])
+def report(c, qr=True):
+    section("Панель 3x-ui", "3x-ui panel")
+    print(f"  https://{c['panel_domain']}:{c['port']}/{c['path']}/")
+    print(tr("  Логин", "  Username"), c["user"])
+    print(tr("  Пароль", "  Password"), c["password"])
     if panel.LINK.exists():
+        section("Подключение VPN", "VPN connection")
         uri = panel.LINK.read_text().strip()
-        print(tr("Импортируйте ссылку или QR-код в VPN-приложение. Не передавайте их другим.",
-                 "Import the link or QR code into your VPN app. Keep both private."))
+        print(tr("Импортируйте ссылку в VPN-приложение. Храните её в секрете.",
+                 "Import the link into your VPN app. Keep it private."))
         print(uri)
-        print(s.run("qrencode", "-t", "ANSIUTF8", data=uri))
-    print(tr("Сохраните данные. Файлы доступны root в /var/lib/xad.",
-             "Save these credentials. Root-only files in /var/lib/xad."))
+        if qr:
+            print()
+            print(s.run("qrencode", "-t", "ANSIUTF8", data=uri))
+    section("Управление", "Management")
+    print("  xray-manager")
+    print(tr("Данные доступа и QR-код доступны через", "Show credentials and QR code with"))
+    print(f"  xray-manager show --lang {settings.LANG}")
 
 
 def start_menu(preview=False):
@@ -79,7 +85,7 @@ def start_menu(preview=False):
 
 
 def summary(c, original=None):
-    print(tr("\nПроверьте параметры", "\nReview settings"))
+    section("Проверьте параметры", "Review settings")
     def version(key):
         return {"latest": tr("последняя стабильная", "latest stable"),
                 "bundled": tr("из комплекта панели", "bundled with panel")}.get(c[key], c[key])
@@ -87,6 +93,7 @@ def summary(c, original=None):
     print("3x-ui", version("panel"), " / Xray", version("core"))
     print(tr("Панель", "Panel"), f"https://{c['panel_domain']}:{c['port']}/…")
     print(tr("Доступ к панели", "Panel access"), c["admin"] or tr("с любого IP", "any IP"))
+    print()
     ports = original or s.saved_ports()
     if c["ssh"] != 22:
         if original is not None:
@@ -99,6 +106,7 @@ def summary(c, original=None):
         tr("разрешён", "enabled") if c["ping"] else tr("отключён", "disabled"))
     print("SSH", ", ".join(map(str, ports)), " / Ping", ping_status)
     if c["vpn"]:
+        print()
         print("VPN", c["profile"], " / VLESS + REALITY + TCP + Vision")
         print(tr("Трафик", "Traffic"), f"{c['gb']} GiB" if c["gb"] else tr("без лимита", "unlimited"))
         print(tr("Срок в днях", "Days"), c["days"] or tr("без ограничения", "unlimited"))
@@ -111,6 +119,7 @@ def summary(c, original=None):
 
 
 def confirm_plan(c, original=(22,)):
+    section("Перед установкой", "Before installation")
     required = {80, 443, c["port"], *original}
     if c["ssh"] != 22:
         required.add(c["ssh"])
@@ -163,6 +172,7 @@ def cleanup():
 
 
 def install(c, original, external_f2b):
+    section("Установка компонентов", "Installing components")
     print(tr("[1/6] Проверка сервера, портов и DNS", "[1/6] Checking server, ports and DNS"), flush=True)
     logging.info("preflight")
     s.preflight(c, original, external_f2b)
@@ -214,14 +224,19 @@ def install(c, original, external_f2b):
             logging.warning("install rollback")
             cleanup()
             raise
-    print(tr("Установлено • xray-manager", "Installed • xray-manager"))
-    if sys.stdout.isatty():
-        report(c)
+    section("Установка завершена", "Installation complete")
+    print(tr("Сайт", "Website"), "https://" + c["domain"])
     if c["ssh"] != 22:
+        section("SSH — подтвердите новый порт отдельно", "SSH — confirm the new port separately")
         print(tr("Замените USER на ваш логин SSH. Адрес сервера", "Replace USER with your SSH username. Server address"), c["domain"])
         print(f"ssh -p {c['ssh']} USER@{c['domain']}")
     logging.info("SSH")
     s.migrate(c["ssh"])
+    if sys.stdout.isatty():
+        report(c, qr=False)
+    if c["ssh"] != 22:
+        print(tr("\nУстановщик завершил работу. Подтвердите новый порт из второго SSH-сеанса.",
+                 "\nInstaller finished. Confirm the new port from a second SSH session."), flush=True)
 
 
 def access(c):

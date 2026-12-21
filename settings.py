@@ -19,6 +19,11 @@ def tr(ru, en):
     return ru if LANG == "ru" else en
 
 
+def section(ru, en):
+    line = "─" * 52
+    print(f"\n{line}\n{tr(ru, en)}\n{line}")
+
+
 def ask(ru, en, default=""):
     return input(tr(ru, en) + (f" [{default}]" if default else "") + " > ").strip() or default
 
@@ -65,7 +70,7 @@ def domain(c, key):
 def wizard(quick=False):
     c = DEFAULT.copy()
     c["profile"] = "universal"
-    print(tr("\nШаг 1. Домен сайта и VPN", "\nStep 1. Website and VPN domain"))
+    section("Шаг 1. Домен сайта и VPN", "Step 1. Website and VPN domain")
     print(tr("В DNS своего домена создайте запись A. Например, для api.example.org укажите имя api\n"
              "и публичный IPv4 вашего VPS. Отключите проксирование. AAAA нужна только при рабочем IPv6.",
              "Create an A record in your DNS dashboard. For api.example.org use the name api\n"
@@ -73,7 +78,7 @@ def wizard(quick=False):
     domain(c, "domain")
     if quick:
         return c
-    print(tr("\nШаг 2. Версии программ и тип клиента", "\nStep 2. Software versions and client type"))
+    section("Шаг 2. Версии программ и тип клиента", "Step 2. Software versions and client type")
     mode = versions.menu(tr, tr("Как установить панель 3x-ui и ядро Xray?", "How should we install 3x-ui and Xray?"), [
         tr("Последние стабильные версии обоих компонентов — обновления выбираются отдельно",
            "Latest stable versions of both components — selected independently"),
@@ -101,7 +106,7 @@ def wizard(quick=False):
            "Multiple client types — for example, a router and a phone app"),
     ])
     c["profile"] = PROFILES[choice-1]
-    print(tr("\nШаг 3. Панель управления", "\nStep 3. Admin panel"))
+    section("Шаг 3. Панель управления", "Step 3. Admin panel")
     if pick(tr("По какому адресу открывать панель?", "Which domain should open the panel?"),
             tr("Использовать домен сайта", "Use the website domain") + " — " + c["domain"],
             tr("Отдельный домен с A-записью на этот VPS", "Separate domain pointing to this VPS")) == 2:
@@ -129,7 +134,7 @@ def wizard(quick=False):
             field(c, key, label, example, name_error if key != "password" else
                   tr("Нужны 12–72 байта печатных символов.", "Use 12–72 bytes of printable characters."))
 
-    print(tr("\nШаг 4. Доступ и защита сервера", "\nStep 4. Server access and protection"))
+    section("Шаг 4. Доступ и защита сервера", "Step 4. Server access and protection")
     if pick(tr("Кто сможет открыть страницу входа?", "Who can open the sign-in page?"),
             tr("Любой адрес — для меняющегося IP. Вход по логину и паролю",
                "Any address — for changing IPs. Login still requires credentials"),
@@ -155,7 +160,7 @@ def wizard(quick=False):
                      tr("Отключить ответы", "Disable replies"),
                      tr("Разрешить для диагностики и мониторинга", "Allow for diagnostics and monitoring")) == 2
 
-    print(tr("\nШаг 5. Первое VPN-подключение", "\nStep 5. First VPN connection"))
+    section("Шаг 5. Первое VPN-подключение", "Step 5. First VPN connection")
     c["vpn"] = pick(tr("Что настроить на порту 443?", "What should run on port 443?"),
                     tr("VPN и сайт — получить ссылку и QR-код", "VPN and website — get a link and QR code"),
                     tr("Только HTTPS-сайт без VPN", "HTTPS website only, without VPN")) == 1
