@@ -7,10 +7,10 @@
 Paste this command into an SSH terminal on a fresh test VPS with a disk snapshot and provider console access.
 
 ```bash
-( set -e; S=; if [ "$(id -u)" != 0 ]; then S=sudo; fi; $S apt-get update && $S apt-get install -y git python3 ca-certificates && d=$(mktemp -d) && git -c credential.helper= clone --depth 1 --branch main https://github.com/respectr38-wq/xray-autodeploy.git "$d" && $S bash "$d/install.sh" --lang en )
+bash <(curl -fsSL https://raw.githubusercontent.com/respectr38-wq/xray-autodeploy/main/bootstrap.sh) --lang en
 ```
 
-For a private repository, enter your GitHub username at the Username prompt and a fine-grained token with **Contents → Read-only** for this repository at the Password prompt. Input is hidden. Keep the token out of the command. The English wizard starts after download.
+Requires Bash, curl and CA certificates. No GitHub login is needed. The bootstrap uses sudo when run as a regular user. Append `--dry-run --config config.example.json` for a preview without installation.
 
 Install 3x-ui, Xray-core, VLESS REALITY Vision, Nginx, Certbot, UFW and Fail2ban with an interactive wizard or JSON. The panel binds to 127.0.0.1:20530 behind an HTTPS reverse proxy. REALITY forwards ordinary HTTPS requests on 443 to the local Nexora API demo on 8443. Without VPN, Nginx listens on 443 directly.
 
