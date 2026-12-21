@@ -4,6 +4,7 @@ import re
 import shutil
 import socket
 import subprocess
+import time
 from pathlib import Path
 
 from settings import tr, free
@@ -14,7 +15,7 @@ UI = Path("/usr/local/x-ui")
 DB = Path("/etc/x-ui")
 NG = Path("/etc/nginx/conf.d/xad.conf")
 UNIT = Path("/etc/systemd/system/x-ui.service")
-SSH = Path("/etc/ssh/sshd_config.d/01-xad.conf")
+SSH = Path("/etc/systemd/system/ssh.service.d/99-xad.conf")
 SOCKET = Path("/etc/systemd/system/ssh.socket.d/99-xad.conf")
 JAIL = Path("/etc/fail2ban/jail.d/xad.local")
 SSH_JAIL = Path("/etc/fail2ban/jail.d/zz-xad-ssh.local")
@@ -53,7 +54,7 @@ def check_dns(domain):
         raise ValueError(tr("Проверьте A/AAAA. Нужен прямой IPv4 без NAT.", "Check A/AAAA. Direct IPv4 required, NAT unsupported."))
 
 
-def ssh_ports():
+def ssh_ports(check_session=True):
     """Use live listeners, including ssh.socket before sshd accepts a connection."""
     listeners = set()
     ports = set()
@@ -77,17 +78,31 @@ def ssh_ports():
         raise ValueError(tr("Не найден слушающий порт OpenSSH. Проверьте ss -ltnp",
                             "No OpenSSH listener found. Check ss -ltnp"))
     session = os.getenv("SSH_CONNECTION", "").split()
-    if session and session[-1] not in {str(p) for p in ports}:
+    if check_session and session and session[-1] not in {str(p) for p in ports}:
         raise ValueError(tr("Порт текущего сеанса SSH не найден среди слушающих портов",
                             "Current SSH session port is missing from listeners"))
     return sorted(ports)
 
 
-def preserve_ssh(ports):
-    if ports != [22]:
-        return True
-    configured = re.findall(r"^port\s+(\d+)", run("sshd", "-T"), re.M | re.I)
-    return configured != ["22"]
+def source_port(ports):
+    session = os.getenv("SSH_CONNECTION", "").split()
+    if len(ports) == 1:
+        return ports[0]
+    if len(session) == 4 and session[-1] in {str(p) for p in ports}:
+        return int(session[-1])
+    raise ValueError(tr("Несколько портов SSH. Запустите мастер из SSH-сеанса с сохранённой SSH_CONNECTION.",
+                        "Multiple ports. Run from an SSH session preserving SSH_CONNECTION."))
+
+
+def saved_source():
+    path = HOME/"ssh-source"
+    return int(path.read_text()) if path.exists() else source_port(saved_ports())
+
+
+def final_ports(original, old, target):
+    if old not in original or target in original:
+        raise ValueError(tr("Проверьте исходный и новый порты SSH", "Check source and target SSH ports"))
+    return sorted((set(original) - {old}) | {target})
 
 
 def saved_ports():
@@ -133,9 +148,16 @@ def preflight(c, original, external_f2b):
     print(osinfo["PRETTY_NAME"], platform.machine(), shutil.disk_usage("/").free // 2**20, "MiB")
     if shutil.disk_usage("/").free < 2**31 or not active("ssh.service") and not active("ssh.socket"):
         raise ValueError("Disk / SSH")
-    if ssh_ports() != original or (c["ssh"] != 22 and preserve_ssh(original)):
+    if ssh_ports() != original:
         raise ValueError(tr("Настройки SSH изменились. Запустите мастер повторно.",
                             "SSH settings changed. Restart the wizard."))
+    if c["ssh"] != 22:
+        old = source_port(original)
+        final = final_ports(original, old, c["ssh"])
+        if active("ssh.socket"):
+            socket_override(socket_listeners(), final, old, c["ssh"])
+        else:
+            service_override(service_command(), final)
     check_services()
     if active("fail2ban") != external_f2b:
         raise ValueError(tr("Состояние Fail2ban изменилось. Повторите запуск.", "Fail2ban state changed. Retry setup."))
@@ -254,61 +276,127 @@ def restore_ssh_jail():
     snapshot.unlink()
 
 
+def service_command():
+    unit = run("systemctl", "cat", "ssh.service")
+    starts = re.findall(r"^ExecStart\s*=\s*([^\n]*)$", unit, re.M)
+    if not starts or not re.fullmatch(r"/usr/sbin/sshd(?:\s+(?:-D|-e|\$SSHD_OPTS|-p\s*\d+))+", starts[-1].strip()):
+        raise ValueError(tr("Нестандартная команда запуска ssh.service. Проверьте systemctl cat ssh.service",
+                            "Custom ssh.service command. Check systemctl cat ssh.service"))
+    if run("systemctl", "show", "ssh.service", "-p", "KillMode", "--value") != "process":
+        raise ValueError("ssh.service: KillMode=process required to keep active sessions")
+    return re.sub(r"\s+-p\s*\d+\b", "", starts[-1].strip())
+
+
+def service_override(command, ports):
+    # Command-line ports supersede every Port directive, including provider snippets.
+    args = [arg for port in ports for arg in ("-p", str(port))]
+    run("sshd", "-t", *args)
+    config = run("sshd", "-T", *args)
+    effective = {int(p) for p in re.findall(r"^listenaddress\s+\S+:(\d+)", config, re.M)}
+    if effective != set(ports):
+        raise ValueError(tr("ListenAddress задаёт отдельные порты. Проверьте sshd -T.",
+                            "ListenAddress fixes individual ports. Check sshd -T."))
+    return "[Service]\nExecStart=\nExecStart=" + command + " " + " ".join(args) + "\n"
+
+
+def socket_listeners():
+    listen = run("systemctl", "show", "ssh.socket", "-p", "Listen", "--value")
+    return re.findall(r"(\S+) \(Stream\)", listen)
+
+
+def socket_override(listeners, ports, old, target):
+    lines = []
+    for address in listeners:
+        host, sep, number = address.rpartition(":")
+        if not number.isdigit() or not re.fullmatch(r"[\da-fA-F.:\[\]*]*", host):
+            raise ValueError("Unsupported ssh.socket ListenStream: " + address)
+        prefix = "" if host == "*" else host + sep
+        if int(number) in ports:
+            lines.append(prefix + number)
+        if int(number) == old:
+            lines.append(prefix + str(target))
+    if {int(a.rsplit(":", 1)[-1]) for a in lines} != set(ports):
+        raise ValueError("ssh.socket: ListenStream / SSH ports")
+    return "[Socket]\nListenStream=\n" + "".join(f"ListenStream={a}\n" for a in lines)
+
+
 def ssh_apply(ports):
-    if ports:
-        put(SSH, "".join(f"Port {p}\n" for p in ports))
-        if (HOME/"socket").exists():
-            put(SOCKET, "[Socket]\nListenStream=\n"+"".join(f"ListenStream={p}\n" for p in ports))
-    else:
+    use_socket = (HOME/"socket").exists()
+    if not ports:
         SSH.unlink(missing_ok=True)
         SOCKET.unlink(missing_ok=True)
+    elif use_socket:
+        listeners = (HOME/"ssh-listeners").read_text().splitlines()
+        put(SOCKET, socket_override(listeners, ports, saved_source(), int((HOME/"ssh-target").read_text())))
+    else:
+        put(SSH, service_override((HOME/"ssh-command").read_text(), ports))
     run("sshd", "-t")
     run("systemctl", "daemon-reload")
-    if (HOME/"socket").exists():
-        run("systemctl", "restart", "ssh.socket")
-        run("systemctl", "restart", "ssh.service")
-    else:
-        run("systemctl", "reload", "ssh.service")
-    for port in ports or [22]:
-        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
-            if not conn.recv(100).startswith(b"SSH-"):
-                raise RuntimeError("SSH")
+    units = ["ssh.socket", "ssh.service"] if use_socket else ["ssh.service"]
+    run("systemctl", "restart", *units)
+    expected = sorted(ports or saved_ports())
+    for _ in range(25):
+        try:
+            if ssh_ports(check_session=False) == expected:
+                return
+        except ValueError:
+            pass
+        time.sleep(0.2)
+    raise RuntimeError(tr("Не удалось подтвердить порты SSH", "Could not verify SSH listeners") + f" {expected}")
 
 
 def rescue():
-    for port in saved_ports():
+    original = saved_ports()
+    for port in original:
         run("ufw", "allow", f"{port}/tcp")
-    if saved_ports() != [22]:
-        return
-    ssh_apply([])
+    if SSH.exists() or SOCKET.exists() or (HOME/"ssh-applied").exists():
+        ssh_apply([])
+        (HOME/"ssh-applied").unlink(missing_ok=True)
     target = HOME/"ssh-target"
     if target.exists():
         run("ufw", "--force", "delete", "allow", f"{int(target.read_text())}/tcp", check=False)
         target.unlink()
     restore_ssh_jail()
     (HOME/"pending").unlink(missing_ok=True)
+    run("systemctl", "stop", TIMER+".timer", check=False)
+    print(tr("Восстановлены порты SSH", "Restored SSH ports"), original, flush=True)
 
 
 def migrate(port):
     if port == 22:
         return
+    original = saved_ports()
+    old = saved_source()
+    final = final_ports(original, old, port)
+    if ssh_ports() != original or not free(port):
+        raise ValueError(tr("Изменились порты SSH или новый порт занят", "SSH ports changed or target port is busy"))
+    if SSH.exists() or SOCKET.exists():
+        raise ValueError("Existing SSH override")
     if active("ssh.socket"):
+        listeners = socket_listeners()
+        socket_override(listeners, final, old, port)
+        put(HOME/"ssh-listeners", "\n".join(listeners), 0o600)
         (HOME/"socket").touch()
-    print(tr("Откройте TCP в панели хостинга. Не закрывайте текущий сеанс.",
-             "Allow TCP at your provider. Keep this session open."), port, flush=True)
+    else:
+        (HOME/"socket").unlink(missing_ok=True)
+        command = service_command()
+        service_override(command, final)
+        put(HOME/"ssh-command", command, 0o600)
+    both = sorted(original + [port])
+    print(tr("Не закрывайте текущий сеанс SSH.", "Keep your SSH session open."), old, "→", port, flush=True)
     (HOME/"pending").touch()
     try:
-        set_ssh_jail([22, port])
+        run("systemd-run", "--collect", "--unit="+TIMER, "--on-active=5m", MANAGER, "rescue")
+        set_ssh_jail(both)
         put(HOME/"ssh-target", str(port), 0o600)
         run("ufw", "allow", f"{port}/tcp")
-        run("systemd-run", "--collect", "--unit="+TIMER, "--on-active=5m", MANAGER, "rescue")
-        ssh_apply([22, port])
+        (HOME/"ssh-applied").touch()
+        ssh_apply(both)
     except BaseException:
         rescue()
         raise
-    print(tr("За 5 минут войдите во втором окне и выполните", "Within 5 minutes log in again and run"), flush=True)
-    print(tr("В новом сеансе выполните команду подтверждения. Без неё SSH вернётся на порт 22.",
-             "Run the confirmation command in the new session. Without it SSH will revert to port 22."))
+    print(tr("В течение 5 минут войдите во втором окне через новый порт. Без подтверждения вернётся порт",
+             "Log in on the new port within 5 minutes. Without confirmation the original port will be restored"), old)
     print("sudo --preserve-env=SSH_CONNECTION xray-manager confirm", flush=True)
     print(tr("Если вошли как root", "If logged in as root"), "→ xray-manager confirm")
 
@@ -317,14 +405,12 @@ def confirm(port):
     if not (HOME/"pending").exists() or os.getenv("SSH_CONNECTION", "").split()[-1:] != [str(port)] or not active(TIMER+".timer"):
         raise ValueError(tr("Подключитесь через новый порт до истечения таймера", "Connect on the new port before timeout"))
     try:
+        old = saved_source()
+        final = final_ports(saved_ports(), old, port)
+        ssh_apply(final)
+        set_ssh_jail(final)
+        run("ufw", "--force", "delete", "allow", f"{old}/tcp")
         run("systemctl", "stop", TIMER+".timer")
-        if not (HOME/"pending").exists() or active(TIMER+".service"):
-            raise RuntimeError("SSH timeout")
-        ssh_apply([port])
-        if run("ss", "-Hltn", "sport = :22"):
-            raise RuntimeError("SSH 22 still active")
-        set_ssh_jail([port])
-        run("ufw", "--force", "delete", "allow", "22/tcp")
         (HOME/"pending").unlink()
     except BaseException:
         rescue()

@@ -3,7 +3,7 @@ set -euo pipefail
 test -f /.dockerenv && test "$(id -u)" = 0 || exit 2
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y --no-install-recommends fail2ban python3 openssh-server
+apt-get install -y --no-install-recommends fail2ban python3 openssh-server iproute2 ufw
 mkdir -p /run/fail2ban /var/lib/xad
 touch /var/log/auth.log
 cat > /etc/fail2ban/jail.d/provider.local <<'EOF'
@@ -41,3 +41,8 @@ verify("22,31234")
 s.restore_ssh_jail()
 assert not s.ssh_jail_running()
 PY
+mkdir -p /run/sshd
+printf 'Port 23232\nPort 24242\n' >/etc/ssh/sshd_config.d/provider.conf
+sed -i 's/^port = 22$/port = 23232,24242/' /etc/fail2ban/jail.d/provider.local
+fail2ban-client reload
+PYTHONPATH=/src python3 -B tests/ssh_migration.py

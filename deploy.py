@@ -87,7 +87,14 @@ def summary(c, original=None):
     print("3x-ui", version("panel"), " / Xray", version("core"))
     print(tr("Панель", "Panel"), f"https://{c['panel_domain']}:{c['port']}/…")
     print(tr("Доступ к панели", "Panel access"), c["admin"] or tr("с любого IP", "any IP"))
-    ports = (original or s.saved_ports()) if c["ssh"] == 22 else [c["ssh"]]
+    ports = original or s.saved_ports()
+    if c["ssh"] != 22:
+        if original is not None:
+            ports = s.final_ports(original, s.source_port(original), c["ssh"])
+        elif (s.HOME/"pending").exists():
+            ports = sorted(ports + [c["ssh"]])
+        elif (s.HOME/"ssh-target").exists():
+            ports = s.final_ports(ports, s.saved_source(), c["ssh"])
     print("SSH", ", ".join(map(str, ports)), " / Ping", tr("разрешён", "enabled") if c["ping"] else tr("отключён", "disabled"))
     if c["vpn"]:
         print("VPN", c["profile"], " / VLESS + REALITY + TCP + Vision")
@@ -111,9 +118,9 @@ def confirm_plan(c, original=(22,)):
              "Allow these inbound TCP ports at your provider"), ", ".join(map(str, sorted(required))))
     if c["ssh"] != 22:
         print(tr("Не закрывайте текущий сеанс. После установки за 5 минут подтвердите вход через новый порт.\n"
-                 "Без подтверждения таймер попытается вернуть SSH на 22.",
+                 "Без подтверждения таймер попытается вернуть исходный порт",
                  "Keep this session open. After setup confirm a new SSH login within 5 minutes.\n"
-                 "Otherwise the timer will attempt to restore port 22."))
+                 "Otherwise the timer will attempt to restore the original port"), s.source_port(original))
     print("Let's Encrypt  https://letsencrypt.org/repository/")
     return settings.pick(tr("Начать установку?", "Start installation?"),
                          tr("Принять условия Let's Encrypt и установить", "Accept Let's Encrypt terms and install"),
@@ -163,6 +170,8 @@ def install(c, original, external_f2b):
         s.HOME.mkdir(mode=0o700)
         try:
             s.put(s.HOME / "original-ssh-ports", " ".join(map(str, original)), 0o600)
+            if c["ssh"] != 22:
+                s.put(s.HOME/"ssh-source", str(s.source_port(original)), 0o600)
             logging.info("dependencies")
             print(tr("[3/6] Установка зависимостей", "[3/6] Installing dependencies"), flush=True)
             if external_f2b:
@@ -262,7 +271,7 @@ def manage(c, cmd):
         if c["ssh"] == 22:
             print(tr("Смена SSH не запланирована", "No SSH migration scheduled"))
             return
-        if s.SSH.exists() or s.preserve_ssh(s.ssh_ports()):
+        if s.SSH.exists() or s.SOCKET.exists() or s.ssh_ports() != s.saved_ports():
             raise ValueError("SSH")
         s.migrate(c["ssh"])
     elif cmd == "show":
@@ -360,27 +369,20 @@ def main():
                     os.execv(s.MANAGER, [str(s.MANAGER), mode, "--lang", settings.LANG])
                     return
             original = [22]
-            keep = False
             external_f2b = False
             if not args.dry_run and sys.platform == "linux" and os.geteuid() == 0:
                 os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
                 s.check_services(verbose=True)
                 external_f2b = s.active("fail2ban")
                 original = s.ssh_ports()
-                keep = s.preserve_ssh(original)
+                print(tr("Текущие порты SSH", "Current SSH ports"), ", ".join(map(str, original)))
                 if external_f2b:
                     print(tr("Fail2ban уже работает. При смене порта обновим правило sshd.",
                              "Fail2ban is running. Changing the port will update the sshd jail."))
-                if keep:
-                    print(tr("Обнаружена особая настройка SSH. Сохраняем текущие порты без изменения",
-                             "Custom SSH configuration detected. Keeping existing ports unchanged"),
-                          ", ".join(map(str, original)))
             if args.config:
                 c = normalize(json.loads(args.config.read_text(encoding="utf-8-sig")))
             else:
-                c = normalize(wizard(quick=mode == "quick", keep_ssh=keep))
-            if keep:
-                c["ssh"] = 22  # Existing config convention: keep the current SSH setup.
+                c = normalize(wizard(quick=mode == "quick"))
             summary(c, original)
             if args.dry_run:
                 print(tr("Предпросмотр завершён. Установка не запускалась.", "Preview complete. No installation performed."))
@@ -397,8 +399,8 @@ def main():
         logging.basicConfig(filename="/var/log/xray-autodeploy.log",level=logging.INFO,
                             format="%(asctime)s %(levelname)s %(message)s")
         with open("/run/xad.lock","a") as lock:
-            if args.command != "rescue":
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Serialize timeout recovery with confirmation, including the final UFW change.
+            fcntl.flock(lock, fcntl.LOCK_EX if args.command == "rescue" else fcntl.LOCK_EX | fcntl.LOCK_NB)
             logging.info("start")
             if args.command == "install":
                 install(c, original, external_f2b)

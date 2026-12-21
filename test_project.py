@@ -55,16 +55,17 @@ class Project(unittest.TestCase):
         with patch.dict(s.os.environ, SSH_CONNECTION="192.0.2.1 55555 192.0.2.2 2222"), \
                 patch.object(s,"active",return_value=False), patch.object(s,"run",return_value=listeners):
             self.assertEqual(s.ssh_ports(), [2222])
-            self.assertTrue(s.preserve_ssh([2222]))
+            self.assertEqual(s.source_port([2222, 8888]),2222)
 
     def test_systemd_ssh_listener(self):
         with patch.dict(s.os.environ, SSH_CONNECTION=""), patch.object(s,"active",return_value=True), \
                 patch.object(s,"run",side_effect=["LISTEN 0 128 *:2200 *:* users:((\"systemd\",pid=1,fd=4))",
                                                  "[::]:2200 (Stream)"]):
             self.assertEqual(s.ssh_ports(), [2200])
-        with patch.object(s,"run",side_effect=["port 22\nport 22","port 22"]):
-            self.assertTrue(s.preserve_ssh([22]))
-            self.assertFalse(s.preserve_ssh([22]))
+        with patch.dict(s.os.environ, SSH_CONNECTION=""):
+            self.assertEqual(s.source_port([2200]),2200)
+            with self.assertRaises(ValueError):
+                s.source_port([2200,2223])
 
     def test_unknown_ssh_stops(self):
         with patch.object(s,"active",return_value=False),patch.object(s,"run",return_value=""):
@@ -184,7 +185,7 @@ class Project(unittest.TestCase):
     def test_ssh_confirmation(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(s,"HOME",Path(tmp)), \
                 patch.dict(s.os.environ,SSH_CONNECTION="192.0.2.1 55555 192.0.2.2 12345"), \
-                patch.object(s,"active",side_effect=[True,False]), \
+                patch.object(s,"active",return_value=True), \
                 patch.object(s,"run",return_value="") as run,patch.object(s,"ssh_apply") as apply:
             (s.HOME/"pending").touch()
             with patch.object(s,"set_ssh_jail") as jail:
@@ -244,12 +245,14 @@ class Project(unittest.TestCase):
     @patch.object(s,"run")
     def test_ssh_rollback(self,run,apply,rescue,active):
         with tempfile.TemporaryDirectory() as tmp,patch.object(s,"HOME",Path(tmp)):
-            with patch.object(s,"set_ssh_jail") as jail, self.assertRaises(RuntimeError):
+            with patch.object(s,"set_ssh_jail") as jail, patch.object(s,"ssh_ports",return_value=[22]), \
+                    patch.object(s,"service_command",return_value="/usr/sbin/sshd -D"), \
+                    patch.object(s,"service_override"),self.assertRaises(RuntimeError):
                 s.migrate(31122)
             jail.assert_called_once_with([22,31122])
             apply.assert_called_once_with([22,31122])
             rescue.assert_called_once()
-            self.assertIn("--on-active=5m",run.call_args.args)
+            self.assertTrue(any("--on-active=5m" in c.args for c in run.call_args_list))
 
     @patch.object(s,"run")
     def test_no_confirmation(self, run):
