@@ -258,7 +258,9 @@ def packages(external_f2b):
     run("apt-get", "update")
     extras = [] if external_f2b else ["fail2ban", "python3-systemd"]
     firewall_package = [] if shutil.which("ufw") else ["ufw"]
-    run("apt-get", "install", "-y", "nginx", "certbot", *firewall_package, *extras,
+    print(tr("Если APT занят, жду освобождения блокировки до 120 секунд.",
+             "If APT is busy, waiting up to 120 seconds for its lock."), flush=True)
+    run("apt-get", "-o", "DPkg::Lock::Timeout=120", "install", "-y", "nginx", "certbot", *firewall_package, *extras,
         "qrencode", "openssl", "ca-certificates", "curl", "iproute2")
     Path("/var/lib/xad-packages").touch()
     if not (HOME/"ufw-preserve").exists() and "IPV6=yes" not in Path("/etc/default/ufw").read_text():

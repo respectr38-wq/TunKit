@@ -20,7 +20,8 @@ main() {
             return 1
         fi
         "${elevate[@]}" apt-get update
-        "${elevate[@]}" apt-get install -y python3 tar gzip ca-certificates
+        echo "If APT is busy, waiting up to 120 seconds / Если APT занят, ожидание до 120 секунд."
+        "${elevate[@]}" apt-get -o DPkg::Lock::Timeout=120 install -y python3 tar gzip ca-certificates
     fi
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
