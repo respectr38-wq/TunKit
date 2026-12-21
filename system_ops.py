@@ -168,7 +168,10 @@ def migrate(port):
         rescue()
         raise
     print(tr("За 5 минут войдите во втором окне и выполните", "Within 5 minutes log in again and run"), flush=True)
-    print(f"ssh -p {port} USER@SERVER\nsudo --preserve-env=SSH_CONNECTION xray-manager confirm", flush=True)
+    print(tr("В новом сеансе выполните команду подтверждения. Без неё SSH вернётся на порт 22.",
+             "Run the confirmation command in the new session. Without it SSH will revert to port 22."))
+    print("sudo --preserve-env=SSH_CONNECTION xray-manager confirm", flush=True)
+    print(tr("Если вошли как root", "If logged in as root"), "→ xray-manager confirm")
 
 
 def confirm(port):

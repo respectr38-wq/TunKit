@@ -10,7 +10,16 @@ Paste this command into an SSH terminal on a fresh test VPS with a disk snapshot
 bash <(curl -fsSL https://raw.githubusercontent.com/respectr38-wq/xray-autodeploy/main/bootstrap.sh) --lang en
 ```
 
-Requires Bash, curl and CA certificates. No GitHub login is needed. The bootstrap uses sudo when run as a regular user. Append `--dry-run --config config.example.json` for a preview without installation.
+Requires Bash, curl and CA certificates. No GitHub login is needed. The bootstrap uses sudo when run as a regular user. Append only `--dry-run` to explore the menus without installing. Using `--config` skips the menus and reads a JSON file.
+
+### Main menu
+
+- **1 or Enter** — quick install. Enter your domain. The wizard selects the bundled core, universal profile and random SSH and panel ports.
+- **2** — guided install. To select panel and core separately, enter your domain and choose **3** at the version prompt. Continue through client, panel, SSH, ping and VPN limits.
+- **4** checks local ports before installation. **0** exits.
+- After installation you can manage services (3), run diagnostics (4), back up (5), restore (6) or uninstall (7).
+
+Review the summary and allow the listed ports at your provider. Press **1** to start installation. Enter cancels. If an older wizard is already open, restart it before starting the installation.
 
 Install 3x-ui, Xray-core, VLESS REALITY Vision, Nginx, Certbot, UFW and Fail2ban with an interactive wizard or JSON. The panel binds to 127.0.0.1:20530 behind an HTTPS reverse proxy. REALITY forwards ordinary HTTPS requests on 443 to the local Nexora API demo on 8443. Without VPN, Nginx listens on 443 directly.
 

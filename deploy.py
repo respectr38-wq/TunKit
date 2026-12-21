@@ -18,24 +18,96 @@ from settings import ROOT, tr, ask, yes, normalize, wizard
 
 def report(c):
     print(f"\nhttps://{c['panel_domain']}:{c['port']}/{c['path']}/")
-    print(c["user"], c["password"])
+    print(tr("Логин панели", "Panel username"), c["user"])
+    print(tr("Пароль панели", "Panel password"), c["password"])
     if panel.LINK.exists():
         uri = panel.LINK.read_text().strip()
+        print(tr("Импортируйте ссылку или QR-код в VPN-приложение. Не передавайте их другим.",
+                 "Import the link or QR code into your VPN app. Keep both private."))
         print(uri)
         print(s.run("qrencode", "-t", "ANSIUTF8", data=uri))
     print(tr("Сохраните данные. Файлы доступны root в /var/lib/xad.",
              "Save these credentials. Root-only files in /var/lib/xad."))
 
 
+def start_menu(preview=False):
+    import platform
+    try:
+        system = platform.freedesktop_os_release()["PRETTY_NAME"]
+    except (OSError, KeyError):
+        system = platform.system()
+    print("\n" + "=" * 54 + "\n  XRAY AUTODEPLOY    •    " + tr("Главное меню", "Main menu"))
+    print("  " + system + "  /  " + platform.machine())
+    print("  " + tr("Свободно на диске", "Free disk space"), shutil.disk_usage(ROOT).free // 2**30, "GiB")
+    print("=" * 54)
+    installed = not preview and s.MANAGER.is_file() and panel.STATE.is_file()
+    if preview:
+        print(tr("Предпросмотр без установки", "Preview only. No installation."))
+    elif installed:
+        print(tr("Обнаружена установленная панель.", "An existing installation was found."))
+    print(tr("  1. Быстрая установка — нужен только домен. Порты SSH и панели выбираются автоматически.\n"
+             "  2. Пошаговая установка — выбрать версии, клиент, порты и настройки защиты.\n"
+             "  3. Управление установленным сервером\n  4. Диагностика сервера\n"
+             "  5. Создать резервную копию\n  6. Восстановить из копии\n  7. Удалить установку\n  0. Выход",
+             "  1. Quick install — only a domain is needed. SSH and panel ports are chosen automatically.\n"
+             "  2. Guided install — choose versions, client, ports and security settings.\n"
+             "  3. Manage existing installation\n  4. Server diagnostics\n"
+             "  5. Create backup\n  6. Restore backup\n  7. Uninstall\n  0. Exit"))
+    if not installed:
+        print(tr("Пункты 3 и 5–7 доступны после установки.", "Options 3 and 5–7 require an existing installation."))
+    while True:
+        n = ask("Введите номер", "Enter a number", "3" if installed else "1")
+        if n == "0":
+            return "exit"
+        if n in ("1", "2") and not installed:
+            return "quick" if n == "1" else "guided"
+        if n == "4" and not installed:
+            print(tr("Проверка локальных TCP-портов. Внешний файерволл проверяется у хостера.",
+                     "Local TCP port check. Check the external firewall with your provider."))
+            for port in (80, 443, 8443, 20530):
+                print(port, tr("свободен", "free") if settings.free(port) else tr("занят или недоступен", "busy or unavailable"))
+            continue
+        if installed and n in ("3","4","5","6","7"):
+            return {"3":"menu","4":"status","5":"backup","6":"restore","7":"uninstall"}[n]
+        print(tr("Выберите доступный пункт меню.", "Choose an available menu option."))
+
+
 def summary(c):
-    print(json.dumps({k:v for k,v in c.items() if k not in ("password","path","user")}, indent=2))
-    print(tr("Совместимость не проверена. Все профили используют VLESS TCP Vision.",
-             "Compatibility unverified. All profiles use VLESS TCP Vision."))
-    if c["profile"] in ("podkop","sing-box","mixed"):
-        print(tr("Проверьте поддержку REALITY и Vision в сборке sing-box на роутере.",
-                 "Check REALITY and Vision support in your router's sing-box build."))
-    if not c["vpn"]:
+    print(tr("\nПроверьте параметры", "\nReview settings"))
+    def version(key):
+        return {"latest": tr("последняя стабильная", "latest stable"),
+                "bundled": tr("из комплекта панели", "bundled with panel")}.get(c[key], c[key])
+    print(tr("Сайт", "Website"), "https://" + c["domain"])
+    print("3x-ui", version("panel"), " / Xray", version("core"))
+    print(tr("Панель", "Panel"), f"https://{c['panel_domain']}:{c['port']}/…")
+    print(tr("Доступ к панели", "Panel access"), c["admin"] or tr("с любого IP", "any IP"))
+    print("SSH", c["ssh"], " / Ping", tr("разрешён", "enabled") if c["ping"] else tr("отключён", "disabled"))
+    if c["vpn"]:
+        print("VPN", c["profile"], " / VLESS + REALITY + TCP + Vision")
+        print(tr("Трафик", "Traffic"), f"{c['gb']} GiB" if c["gb"] else tr("без лимита", "unlimited"))
+        print(tr("Срок в днях", "Days"), c["days"] or tr("без ограничения", "unlimited"))
+        print(tr("Совместимость клиента не проверена.", "Client compatibility is unverified."))
+        if c["profile"] in ("podkop","sing-box","mixed"):
+            print(tr("Проверьте поддержку REALITY и Vision в вашей сборке sing-box.",
+                     "Check REALITY and Vision support in your sing-box build."))
+    else:
         print(tr("Без VPN порт 443 занимает Nginx.", "Without VPN nginx owns port 443."))
+
+
+def confirm_plan(c):
+    print(tr("Используйте чистый VPS со снимком и доступом к консоли. Установщик настроит UFW и Fail2ban.\n"
+             "У хостера разрешите входящие TCP-порты",
+             "Use a fresh VPS with a snapshot and console access. Setup configures UFW and Fail2ban.\n"
+             "Allow these inbound TCP ports at your provider"), ", ".join(map(str, sorted({22,80,443,c["port"],c["ssh"]}))))
+    if c["ssh"] != 22:
+        print(tr("Не закрывайте текущий сеанс. После установки за 5 минут подтвердите вход через новый порт.\n"
+                 "Без подтверждения таймер попытается вернуть SSH на 22.",
+                 "Keep this session open. After setup confirm a new SSH login within 5 minutes.\n"
+                 "Otherwise the timer will attempt to restore port 22."))
+    print("Let's Encrypt  https://letsencrypt.org/repository/")
+    return settings.pick(tr("Начать установку?", "Start installation?"),
+                         tr("Принять условия Let's Encrypt и установить", "Accept Let's Encrypt terms and install"),
+                         tr("Отменить без установки", "Cancel without installing"), default="2") == 1
 
 
 def cleanup():
@@ -63,12 +135,14 @@ def cleanup():
 
 
 def install(c):
+    print(tr("[1/6] Проверка сервера, портов и DNS", "[1/6] Checking server, ports and DNS"), flush=True)
     logging.info("preflight")
     s.preflight(c)
     arch = s.run("dpkg","--print-architecture")
     if arch not in ("amd64","arm64"):
         raise ValueError(arch)
     with tempfile.TemporaryDirectory() as tmp:
+        print(tr("[2/6] Загрузка и проверка панели и ядра", "[2/6] Downloading and verifying panel and core"), flush=True)
         target, exe = versions.stage(c,arch,Path(tmp))
         print(c["panel"], s.run(exe,"version").splitlines()[0])
         if c["vpn"] and b"getApiToken" not in (target/"x-ui").read_bytes():
@@ -76,6 +150,7 @@ def install(c):
         s.HOME.mkdir(mode=0o700)
         try:
             logging.info("dependencies")
+            print(tr("[3/6] Установка зависимостей", "[3/6] Installing dependencies"), flush=True)
             s.packages()
             shutil.copy2("/etc/default/ufw", s.HOME/"ufw-default")
             shutil.copytree("/etc/ufw", s.HOME/"ufw-copy")
@@ -87,11 +162,14 @@ def install(c):
             shutil.copytree(ROOT/"site", s.APP/"site")
             s.put(s.MANAGER, '#!/bin/sh\nexec /bin/bash /opt/xray-autodeploy/install.sh "$@"\n', 0o755)
             logging.info("UFW and Fail2ban")
+            print(tr("[4/6] Настройка UFW и защиты SSH", "[4/6] Configuring UFW and SSH protection"), flush=True)
             s.firewall(c)
             logging.info("nginx and ACME")
+            print(tr("[5/6] Настройка сайта и выпуск сертификатов", "[5/6] Setting up website and certificates"), flush=True)
             panel.web(c)
             shutil.copytree(target, s.UI)
             logging.info("3x-ui and Xray")
+            print(tr("[6/6] Запуск и проверка служб", "[6/6] Starting and checking services"), flush=True)
             panel.start(c)
             panel.save(c)
         except BaseException:
@@ -101,7 +179,9 @@ def install(c):
     print(tr("Установлено • xray-manager", "Installed • xray-manager"))
     if sys.stdout.isatty():
         report(c)
-    print(f"ssh -p {c['ssh']} USER@{c['domain']}")
+    if c["ssh"] != 22:
+        print(tr("Замените USER на ваш логин SSH. Адрес сервера", "Replace USER with your SSH username. Server address"), c["domain"])
+        print(f"ssh -p {c['ssh']} USER@{c['domain']}")
     logging.info("SSH")
     s.migrate(c["ssh"])
 
@@ -252,12 +332,21 @@ def main():
                                  else "en" if input("1 Русский • 2 English [1] > ") == "2" else "ru")
     try:
         if args.command == "install":
-            c = normalize(json.loads(args.config.read_text(encoding="utf-8-sig")) if args.config else wizard())
+            if args.config:
+                c = normalize(json.loads(args.config.read_text(encoding="utf-8-sig")))
+            else:
+                mode = start_menu(args.dry_run)
+                if mode == "exit":
+                    return
+                if mode not in ("quick", "guided"):
+                    os.execv(s.MANAGER, [str(s.MANAGER), mode, "--lang", settings.LANG])
+                    return
+                c = normalize(wizard(quick=mode == "quick"))
             summary(c)
             if args.dry_run:
+                print(tr("Предпросмотр завершён. Установка не запускалась.", "Preview complete. No installation performed."))
                 return
-            if not args.yes and not yes("Только чистый VPS. Откройте указанные порты у хостера. Принять условия Let's Encrypt и начать?",
-                                         "Fresh VPS only. Allow listed ports at provider. Accept Let's Encrypt terms and start?"):
+            if not args.yes and not confirm_plan(c):
                 return
         elif args.dry_run:
             raise ValueError("--dry-run: install only")

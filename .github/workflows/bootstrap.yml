@@ -11,5 +11,10 @@ jobs:
         run: |
           set -euo pipefail
           for lang in ru en; do
+            result=$(printf '2\napi.example.org\n\n2\n1\n1\n1\n1\n1\n1\n3\n1\n1\n1\n1\n1\n' |
+              bash <(curl -fsSL https://raw.githubusercontent.com/respectr38-wq/xray-autodeploy/main/bootstrap.sh) --lang "$lang" --dry-run)
+            grep -F 'XRAY AUTODEPLOY' <<< "$result"
+            grep -F 'VPN podkop' <<< "$result"
+            grep -F 'SSH 22' <<< "$result"
             bash <(curl -fsSL https://raw.githubusercontent.com/respectr38-wq/xray-autodeploy/main/bootstrap.sh) --lang "$lang" --dry-run --config config.example.json | grep -F 'api.example.com'
           done

@@ -20,6 +20,42 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_public_interactive_preview(self):
+        for language in ("ru", "en"):
+            for answers, profile in [
+                (["", "api.example.org"], "universal"),
+                (["2", "api.example.org", "", "2"] + ["1"] * 6 + ["3"] + ["1"] * 5, "podkop")
+            ]:
+                with patch("sys.argv", ["install.sh", "--lang", language, "--dry-run"]), \
+                        patch("builtins.input", side_effect=answers), patch.object(deploy, "install") as install, \
+                        redirect_stdout(io.StringIO()) as out:
+                    deploy.main()
+                install.assert_not_called()
+                self.assertIn("Главное меню" if language == "ru" else "Main menu", out.getvalue())
+                self.assertIn("VPN " + profile, out.getvalue())
+                if profile == "podkop":
+                    self.assertIn("SSH 22", out.getvalue())
+
+    def test_custom_values_and_retries(self):
+        answers = ["https://bad", "api.example.org", "2", "1", "2", "panel.example.org",
+                   "2", "443", "38452", "2", "bad name", "admin72", "2", "2", "/office72/",
+                   "2", "bad-ip", "203.0.113.8", "2", "38452", "49217", "2",
+                   "1", "2", "phone1", "2", "-1", "100", "2", "x", "30"]
+        with patch("builtins.input", side_effect=answers), patch.object(settings,"free",return_value=True), \
+                patch.object(settings,"getpass",side_effect=["short","example-12345","example-12345"]), \
+                redirect_stdout(io.StringIO()) as out:
+            c = settings.normalize(settings.wizard())
+        self.assertNotIn("example-12345",out.getvalue())
+        self.assertEqual((c["user"], c["path"], c["port"], c["ssh"]), ("admin72","office72",38452,49217))
+        self.assertEqual((c["admin"], c["ping"], c["client"], c["gb"], c["days"]),
+                         ("203.0.113.8/32", True, "phone1", 100, 30))
+
+    def test_menu_safety(self):
+        with patch("builtins.input", side_effect=["7","4","0","","1"]), redirect_stdout(io.StringIO()):
+            self.assertEqual(deploy.start_menu(preview=True), "exit")
+            self.assertFalse(deploy.confirm_plan(config()))
+            self.assertTrue(deploy.confirm_plan(config()))
+
     def test_enter_respects_confirmation_default(self):
         with patch("builtins.input", return_value=""):
             self.assertFalse(settings.yes("Начать?", "Start?"))
@@ -28,7 +64,7 @@ class Project(unittest.TestCase):
     def test_wizard_menus(self):
         for lang in ("ru", "en"):
             for n, profile in enumerate(settings.PROFILES, 1):
-                answers = ["api.example.org", "9", "3", "3", "bad", "3.12.0", "2", "6", str(n), ""]
+                answers = ["api.example.org", "9", "3", "3", "bad", "3.12.0", "2", "6", str(n)] + [""] * 12
                 with patch.object(settings, "LANG", lang), patch("builtins.input", side_effect=answers), \
                         redirect_stdout(io.StringIO()) as output:
                     c = settings.wizard()
@@ -37,7 +73,7 @@ class Project(unittest.TestCase):
 
     def test_wizard_defaults(self):
         for answers in (["", "", ""], ["3", "", "", "", ""]):
-            with patch("builtins.input", side_effect=["api.example.org", *answers]), redirect_stdout(io.StringIO()):
+            with patch("builtins.input", side_effect=["api.example.org", *answers] + [""] * 11), redirect_stdout(io.StringIO()):
                 c = settings.wizard()
             self.assertEqual((c["panel"], c["core"], c["profile"]), ("latest", "bundled", "universal"))
 
@@ -56,6 +92,7 @@ class Project(unittest.TestCase):
             out = io.StringIO()
             c = config(password="hiddenPassword987",path="hiddenPath",user="hiddenLogin")
             with patch("sys.argv",["install","--lang",language,"--dry-run"]), \
+                    patch.object(deploy,"start_menu",return_value="quick"), \
                     patch.object(deploy,"wizard",return_value=c),patch.object(deploy,"install") as install, \
                     redirect_stdout(out):
                 deploy.main()
