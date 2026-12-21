@@ -16,7 +16,7 @@ DB = Path("/etc/x-ui")
 NG = Path("/etc/nginx/conf.d/xad.conf")
 UNIT = Path("/etc/systemd/system/x-ui.service")
 SSH = Path("/etc/systemd/system/ssh.service.d/99-xad.conf")
-SOCKET = Path("/etc/systemd/system/ssh.socket.d/99-xad.conf")
+SOCKET = Path("/etc/systemd/system/ssh.socket.d/zz-xad.conf")
 JAIL = Path("/etc/fail2ban/jail.d/xad.local")
 SSH_JAIL = Path("/etc/fail2ban/jail.d/zz-xad-ssh.local")
 HOOK = Path("/etc/letsencrypt/renewal-hooks/deploy/xad")
@@ -143,6 +143,25 @@ def check_services(verbose=False):
         raise ValueError(tr("Конфликт служб", "Service conflicts") + "\n  " + "\n  ".join(issues))
 
 
+def existing_ufw(original):
+    if not shutil.which("ufw"):
+        return False
+    status = run("ufw", "status", "verbose")
+    rules = [line for line in run("ufw", "show", "added").splitlines() if line.startswith("ufw ")]
+    if "Status: inactive" in status and not rules:
+        return False
+    ports = set()
+    for rule in rules:
+        match = re.fullmatch(r"ufw allow (\d+)/tcp(?: comment .+)?", rule)
+        if not match:
+            raise ValueError("UFW: " + rule)
+        ports.add(int(match[1]))
+    if ("Status: active" not in status or "Default: deny (incoming), allow (outgoing)" not in status
+            or ports != {80, 443, *original}):
+        raise ValueError("Existing UFW rules / Уже настроен UFW")
+    return True
+
+
 def preflight(c, original, external_f2b):
     osinfo = platform.freedesktop_os_release()
     if osinfo["VERSION_ID"] not in {"ubuntu": ["22.04", "24.04", "26.04"], "debian": ["12", "13"]}.get(osinfo["ID"], []):
@@ -170,8 +189,7 @@ def preflight(c, original, external_f2b):
         raise ValueError("Existing nginx / Уже установлен nginx")
     if not external_f2b and Path("/etc/fail2ban/jail.local").exists():
         raise ValueError("Fail2ban: /etc/fail2ban/jail.local")
-    if shutil.which("ufw") and ("Status: active" in run("ufw", "status") or re.search("^ufw ", run("ufw", "show", "added"), re.M)):
-        raise ValueError("Existing UFW rules / Уже настроен UFW")
+    existing_ufw(original)
     for port in (80, 443, 8443, 20530, c["port"], c["ssh"]):
         if port == 80 and Path("/var/lib/xad-packages").is_file() and active("nginx"):
             continue
@@ -217,13 +235,17 @@ def firewall(c, original, external_f2b=False):
     if ssh_ports() != original:
         raise ValueError(tr("Порты SSH изменились перед включением UFW", "SSH ports changed before enabling UFW"))
     allowed = set(original)
-    for port in allowed | {80, 443}:
-        run("ufw", "allow", f"{port}/tcp")
+    existing = (HOME/"ufw-active").exists()
+    if not existing:
+        for port in allowed | {80, 443}:
+            run("ufw", "allow", f"{port}/tcp")
     panel_rule(c)
-    run("ufw", "default", "deny", "incoming")
-    run("ufw", "default", "allow", "outgoing")
+    if not existing:
+        run("ufw", "default", "deny", "incoming")
+        run("ufw", "default", "allow", "outgoing")
     ping(c["ping"])
-    run("ufw", "--force", "enable")
+    if not existing:
+        run("ufw", "--force", "enable")
     if external_f2b:
         return
     ports = ",".join(map(str, sorted(allowed)))

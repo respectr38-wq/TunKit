@@ -133,9 +133,13 @@ def cleanup():
     if s.UNIT.exists():
         s.run("systemctl", "disable", "--now", "x-ui")
     if (s.HOME/"ufw").exists():
-        s.run("ufw", "--force", "disable")
+        restore_active = (s.HOME/"ufw-active").exists()
+        if not restore_active:
+            s.run("ufw", "--force", "disable")
         shutil.copytree(s.HOME/"ufw", "/etc/ufw", dirs_exist_ok=True)
         shutil.copy2(s.HOME/"ufw-default", "/etc/default/ufw")
+        if restore_active:
+            s.run("ufw", "reload")
     managed_jail = s.JAIL.exists() and not (s.HOME/"external-fail2ban").exists()
     if managed_jail:
         s.JAIL.unlink()
@@ -178,6 +182,8 @@ def install(c, original, external_f2b):
                 (s.HOME/"external-fail2ban").touch()
             s.packages(external_f2b)
             s.check_services()
+            if s.existing_ufw(original):
+                (s.HOME/"ufw-active").touch()
             shutil.copy2("/etc/default/ufw", s.HOME/"ufw-default")
             shutil.copytree("/etc/ufw", s.HOME/"ufw-copy")
             (s.HOME/"ufw-copy").rename(s.HOME/"ufw")

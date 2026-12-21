@@ -20,6 +20,25 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_existing_ufw_rules(self):
+        status = "Status: active\nDefault: deny (incoming), allow (outgoing), deny (routed)"
+        rules = "\n".join(f"ufw allow {p}/tcp comment 'Test'" for p in (48222, 80, 443))
+        with patch.object(s.shutil,"which",return_value="/usr/sbin/ufw"), \
+                patch.object(s,"run",side_effect=[status,rules,status,rules+"\nufw allow 22/tcp",status,rules]):
+            self.assertTrue(s.existing_ufw([48222]))
+            with self.assertRaises(ValueError):
+                s.existing_ufw([48222])
+            with self.assertRaises(ValueError):
+                s.existing_ufw([22])
+
+    def test_socket_preflight_is_read_only(self):
+        with patch.object(s,"put") as put:
+            data = s.socket_override(["0.0.0.0:48222","[::]:48222"],[49217],48222,49217)
+            self.assertIn("ListenStream=[::]:49217",data)
+            self.assertNotIn("48222",data)
+            put.assert_not_called()
+        self.assertGreater(s.SOCKET.name,"addresses.conf")
+
     def test_socket_keeps_address_bindings(self):
         listeners = ["0.0.0.0:2222", "[::]:2222", "127.0.0.1:24242"]
         both = s.socket_override(listeners, [2222, 24242, 31234], 2222, 31234)
