@@ -186,6 +186,8 @@ def repair_share_address(c):
     if not client_id or not db_file.is_file():
         return
     with closing(sqlite3.connect(db_file)) as db, db:
+        columns = {row[1] for row in db.execute("PRAGMA table_info(inbounds)")}
+        supports_share_address = {"share_addr_strategy", "share_addr"} <= columns
         rows = db.execute(
             "SELECT id, port, settings, stream_settings FROM inbounds WHERE protocol = ? AND remark = ?",
             ("vless", "Xray AutoDeploy"),
@@ -199,6 +201,11 @@ def repair_share_address(c):
             if stream.get("externalProxy") != address:
                 stream["externalProxy"] = address
                 db.execute("UPDATE inbounds SET stream_settings = ? WHERE id = ?", (json.dumps(stream), inbound_id))
+            if supports_share_address:
+                db.execute(
+                    "UPDATE inbounds SET share_addr_strategy = ?, share_addr = ? WHERE id = ?",
+                    ("custom", c["domain"], inbound_id),
+                )
 
 
 def update(c, change_panel, change_core):

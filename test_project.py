@@ -293,6 +293,7 @@ class Project(unittest.TestCase):
         stream = json.loads(data["streamSettings"])
         self.assertIn("@api.example.com:443", link)
         self.assertIn("fp=firefox", link)
+        self.assertEqual((data["shareAddrStrategy"], data["shareAddr"]), ("custom", "api.example.com"))
         self.assertEqual(stream["realitySettings"]["settings"]["fingerprint"], "firefox")
         self.assertEqual(stream["realitySettings"]["dest"], "127.0.0.1:8443")
         self.assertEqual(stream["externalProxy"][0]["dest"], "api.example.com")
@@ -320,6 +321,15 @@ class Project(unittest.TestCase):
                 self.assertEqual(json.loads(first[0])["externalProxy"][0]["dest"], "api.example.com")
                 self.assertEqual(json.loads(first[0])["realitySettings"]["dest"], "127.0.0.1:8444")
                 self.assertEqual(second[0], stream)
+                db.execute("ALTER TABLE inbounds ADD COLUMN share_addr_strategy TEXT DEFAULT 'node'")
+                db.execute("ALTER TABLE inbounds ADD COLUMN share_addr TEXT DEFAULT ''")
+                db.commit()
+                with patch.multiple(panel, DB=path, LINK=link):
+                    panel.repair_share_address(c)
+                self.assertEqual(
+                    db.execute("SELECT share_addr_strategy, share_addr FROM inbounds ORDER BY id").fetchall(),
+                    [("custom", "api.example.com"), ("node", "")],
+                )
 
     def test_archive(self):
         with tempfile.TemporaryDirectory() as tmp:

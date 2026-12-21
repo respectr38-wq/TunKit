@@ -74,6 +74,7 @@ def inbound(c, private, public):
                   tcpSettings=dict(acceptProxyProtocol=False, header=dict(type="none")),
                   externalProxy=share_address(domain))
     payload = dict(enable=True, port=443, listen="", protocol="vless", remark="Xray AutoDeploy",
+                   shareAddrStrategy="custom", shareAddr=domain,
                    up=0, down=0, total=0, expiryTime=0, sniffing='{"enabled":false}',
                    settings=json.dumps(dict(clients=[client], decryption="none", fallbacks=[])),
                    streamSettings=json.dumps(stream))
