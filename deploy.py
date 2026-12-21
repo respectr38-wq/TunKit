@@ -283,22 +283,62 @@ def access(c):
         raise
 
 
+MANAGER_GROUPS = (
+    ("Состояние и диагностика", "Status and diagnostics", (
+        (1, "status", "Состояние сервера", "Server status"),
+        (11, "logs", "Журналы Nginx и 3x-ui", "Nginx and 3x-ui logs"),
+        (13, "restart", "Перезапустить службы", "Restart services"),
+    )),
+    ("Панель 3x-ui", "3x-ui panel", (
+        (2, "show", "Данные доступа и QR-код", "Credentials and QR code"),
+        (14, "password", "Изменить логин и пароль", "Change username and password"),
+        (15, "path", "Изменить путь панели", "Change panel path"),
+        (16, "access", "Настроить порт, IP и домен", "Configure port, IP and domain"),
+    )),
+    ("Версии и обновления", "Versions and updates", (
+        (5, "panel", "Выбрать версию панели 3x-ui", "Choose 3x-ui panel version"),
+        (6, "core", "Выбрать версию ядра Xray", "Choose Xray core version"),
+        (7, "both", "Выбрать версии панели и ядра", "Choose panel and core versions"),
+        (8, "versions", "Проверить установленные и доступные версии", "Check installed and available versions"),
+    )),
+    ("Сеть и сертификаты", "Network and certificates", (
+        (9, "ping", "Настроить ответы на ping", "Configure ping replies"),
+        (10, "renew", "Продлить сертификат TLS", "Renew TLS certificate"),
+        (12, "ssh", "Повторить смену порта SSH", "Retry SSH port migration"),
+    )),
+    ("Резервные копии", "Backups", (
+        (3, "backup", "Создать резервную копию", "Create backup"),
+        (4, "restore", "Восстановить из копии", "Restore backup"),
+    )),
+    ("Удаление", "Uninstall", (
+        (17, "uninstall", "Удалить установку", "Uninstall"),
+    )),
+)
+
+
+def manager_menu():
+    section("Xray AutoDeploy • Управление сервером", "Xray AutoDeploy • Server management")
+    actions = {"0": "exit"}
+    for ru, en, entries in MANAGER_GROUPS:
+        print("\n" + tr(ru, en))
+        for number, command, label_ru, label_en in entries:
+            actions[str(number)] = command
+            print(f"  {number:>2}. {tr(label_ru, label_en)}")
+    print(tr("\n   0. Выход", "\n   0. Exit"))
+    while True:
+        number = ask("Пункт меню", "Menu option", "0")
+        if number in actions:
+            return actions[number]
+        print(tr("Введите номер одного из пунктов меню.", "Enter one of the listed menu numbers."))
+
+
 def manage(c, cmd):
     if cmd == "menu":
-        print(tr("""
-1 Состояние     2 Данные и QR      3 Копия       4 Восстановить
-5 Панель        6 Ядро             7 Оба         8 Версии
-9 Ping         10 Продлить TLS    11 Журнал     12 Повторить смену SSH
-13 Перезапуск  14 Логин и пароль  15 Путь       16 Порт, IP и домен панели
-17 Удалить      0 Выход""",
-                 """
-1 Status       2 Credentials & QR  3 Backup      4 Restore
-5 Panel        6 Core              7 Both        8 Versions
-9 Ping        10 Renew TLS        11 Logs       12 Retry SSH
-13 Restart    14 Credentials      15 Base path  16 Panel port, IP and domain
-17 Uninstall   0 Exit"""))
-        commands = "exit status show backup restore panel core both versions ping renew logs ssh restart password path access uninstall".split()
-        cmd = commands[int(ask("Действие","Action","0"))]
+        cmd = manager_menu()
+    for ru, en, entries in MANAGER_GROUPS:
+        for _, command, label_ru, label_en in entries:
+            if command == cmd and cmd != "show":
+                section(f"{ru} / {label_ru}", f"{en} / {label_en}")
     if cmd == "exit":
         return
     if cmd == "access":
@@ -316,17 +356,32 @@ def manage(c, cmd):
         report(c)
     elif cmd == "status":
         summary(c)
+        section("Службы", "Services")
         for unit in ("nginx","x-ui","ssh","fail2ban","certbot.timer",s.TIMER+".timer"):
             print(unit, s.run("systemctl","is-active",unit, check=False))
-        print(s.run("ufw","status"), s.run("ss","-ltn"), sep="\n")
+        section("Файерволл", "Firewall")
+        print(s.run("ufw","status"))
+        section("Слушающие порты", "Listening ports")
+        print(s.run("ss","-ltn"))
         panel.health(c)
     elif cmd == "backup":
         panel.snapshot()
     elif cmd == "restore":
         copies = panel.backups()
+        if not copies:
+            print(tr("Резервных копий пока нет.", "No backups yet."))
+            return
         for i,p in enumerate(copies,1):
-            print(i,p)
-        dest = copies[int(ask("Номер копии","Backup number","1"))-1]
+            print(f"  {i}. {p}")
+        print(tr("  0. Отмена", "  0. Cancel"))
+        while True:
+            number = ask("Номер копии","Backup number","1")
+            if number == "0":
+                return
+            if number in map(str, range(1, len(copies)+1)):
+                break
+            print(tr("Выберите номер из списка.", "Choose a listed number."))
+        dest = copies[int(number)-1]
         if yes("Заменить панель и базу данных?", "Replace panel and database?"):
             old = panel.snapshot()
             try:
@@ -345,6 +400,9 @@ def manage(c, cmd):
         summary(c)
         if yes("Применить с резервной копией?", "Back up and apply?"):
             panel.update(c,cmd!="core",cmd!="panel")
+        else:
+            print(tr("Отменено.", "Cancelled."))
+            return
     elif cmd == "ping":
         c["ping"] = yes("Разрешить ping?", "Allow ping?")
         s.ping(c["ping"])

@@ -46,7 +46,10 @@ def browse(component, tr, preview):
                      "Cannot reach GitHub. Try again later or enter a version manually."))
             return
         rows = [r for r in items if not r["draft"] and (preview or not r["prerelease"])]
-        print("\n" + tr("Страница", "Page"), page)
+        print("\n" + "─" * 52)
+        print(tr("Релизы GitHub", "GitHub releases"), REPOS[component])
+        print(tr("Страница", "Page"), page)
+        print("─" * 52)
         choices = {"0": None}
         for i, row in enumerate(rows, 1):
             label = tr("предварительная", "pre-release") if row["prerelease"] else tr("стабильная", "stable")

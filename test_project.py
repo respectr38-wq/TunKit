@@ -20,6 +20,16 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_manager_menu_keeps_command_numbers(self):
+        for language in ("ru", "en"):
+            with patch.object(settings, "LANG", language), \
+                    patch("builtins.input", side_effect=["-1", "99", "6"]), \
+                    redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(deploy.manager_menu(), "core")
+            self.assertIn("Резервные копии" if language == "ru" else "Backups", output.getvalue())
+        with patch("builtins.input", return_value=""), redirect_stdout(io.StringIO()):
+            self.assertEqual(deploy.manager_menu(), "exit")
+
     def test_ssh_command_uses_login_user(self):
         c = config(ssh=49217)
         with patch.dict(s.os.environ, SUDO_USER="alice"), patch.object(s, "run") as run:
