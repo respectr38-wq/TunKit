@@ -20,6 +20,14 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_ssh_command_uses_login_user(self):
+        c = config(ssh=49217)
+        with patch.dict(s.os.environ, SUDO_USER="alice"), patch.object(s, "run") as run:
+            self.assertEqual(deploy.ssh_command(c), "ssh -p 49217 alice@api.example.com")
+            run.assert_not_called()
+        with patch.dict(s.os.environ, SUDO_USER=""), patch.object(s, "run", return_value="root"):
+            self.assertEqual(deploy.ssh_command(c), "ssh -p 49217 root@api.example.com")
+
     def test_internal_site_port_fallback(self):
         c = config(ssh=8445, port=8444)
         with patch.object(s, "free", side_effect=lambda port: port != 8443), \

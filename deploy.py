@@ -2,6 +2,7 @@ import argparse
 import json
 import logging
 import os
+import shlex
 import shutil
 import sys
 import tempfile
@@ -171,6 +172,12 @@ def cleanup():
     print(tr("Архив и секреты", "Archive and credentials"), dest)
 
 
+def ssh_command(c):
+    user = os.environ.get("SUDO_USER") or s.run("id", "-un")
+    destination = shlex.quote(f"{user}@{c['domain']}")
+    return f"ssh -p {c['ssh']} {destination}"
+
+
 def install(c, original, external_f2b):
     section("Установка компонентов", "Installing components")
     print(tr("[1/6] Проверка сервера, портов и DNS", "[1/6] Checking server, ports and DNS"), flush=True)
@@ -228,15 +235,19 @@ def install(c, original, external_f2b):
     print(tr("Сайт", "Website"), "https://" + c["domain"])
     if c["ssh"] != 22:
         section("SSH — подтвердите новый порт отдельно", "SSH — confirm the new port separately")
-        print(tr("Замените USER на ваш логин SSH. Адрес сервера", "Replace USER with your SSH username. Server address"), c["domain"])
-        print(f"ssh -p {c['ssh']} USER@{c['domain']}")
     logging.info("SSH")
     s.migrate(c["ssh"])
+    if c["ssh"] != 22:
+        print(tr("Команда для второго терминала", "Command for the second terminal"))
+        print("  " + ssh_command(c))
     if sys.stdout.isatty():
         report(c, qr=False)
+    section("Установщик завершил работу", "Installer finished")
+    if sys.stdout.isatty():
+        print(tr("Данные доступа выше уже можно копировать.", "You can now copy the credentials above."))
     if c["ssh"] != 22:
-        print(tr("\nУстановщик завершил работу. Подтвердите новый порт из второго SSH-сеанса.",
-                 "\nInstaller finished. Confirm the new port from a second SSH session."), flush=True)
+        print(tr("Подтвердите новый порт из второго SSH-сеанса. Таймер отката продолжает работать.",
+                 "Confirm the new port from a second SSH session. The rollback timer is still running."), flush=True)
 
 
 def access(c):
