@@ -165,9 +165,10 @@ def managed_ufw_rule(args, delete=False):
             if rule in before:
                 run("ufw", "--force", "delete", *shlex.split(rule)[1:])
         records.pop(key, None)
-    elif key not in records or not all(rule in before for rule in records[key]):
+    elif not records.get(key) or not all(rule in before for rule in records[key]):
         run("ufw", *args)
-        records[key] = sorted(set(ufw_rules()) - set(before))
+        existing_owned = set(records.get(key, [])) & set(before)
+        records[key] = sorted(existing_owned | (set(ufw_rules()) - set(before)))
     put(ledger, json.dumps(records), 0o600)
 
 

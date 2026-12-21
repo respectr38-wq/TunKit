@@ -95,7 +95,7 @@ Run `sudo xray-manager --lang en` or append a command.
 
 Stage log at /var/log/xray-autodeploy.log. Secrets and backups under /var/lib/xad include state.json and client.txt. The panel CLI receives passwords as process arguments. Use a single-admin machine. Never publish configs, logs or archives. Saved credentials may become stale after direct panel edits. Backups cover panel files, core, database, configuration and URI. Restore preserves current network settings. Keep a separate VPS snapshot and monitor free disk space.
 
-Failed setup attempts to remove managed files. Packages, certificates and renewals, logs and private /var/lib/xad-archive-* directories may remain. Uninstall restores original UFW files. Avoid manual firewall changes. Interrupted setup cannot resume automatically. Recover from the VPS snapshot after power failure.
+Failed setup attempts to remove managed files. Packages, certificates and renewals, logs and private /var/lib/xad-archive-* directories may remain. Uninstall restores the original UFW files when setup configured the firewall. With a preconfigured UFW, it removes only installer rules. Interrupted setup cannot resume automatically. Recover from the VPS snapshot after power failure.
 
 ## Checks
 
