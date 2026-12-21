@@ -6,6 +6,7 @@
   "profile": "podkop",
   "ssh": 0,
   "port": 0,
+  "site_port": 8443,
   "user": "",
   "password": "",
   "path": "",

@@ -214,7 +214,9 @@ def normalize(data):
             raise ValueError(key)
     if not 12 <= len(c["password"].encode()) <= 72 or not c["password"].isprintable():
         raise ValueError("password / пароль (12–72)")
-    used = {8443, 20530, 62789, 2096}
+    if not 1024 <= c["site_port"] <= 65535 or c["site_port"] in (20530, 62789, 2096):
+        raise ValueError("site_port")
+    used = {8443, c["site_port"], 20530, 62789, 2096}
     for key in ("ssh", "port"):
         if key == "ssh" and c[key] == 22:
             continue

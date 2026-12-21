@@ -205,6 +205,15 @@ def ssh_ufw(port, delete=False):
         run("ufw", *args)
 
 
+def choose_site_port(c, original):
+    preferred = c.get("site_port", 8443)
+    reserved = {80, 443, 20530, 62789, 2096, c["port"], c["ssh"], *original}
+    for port in dict.fromkeys((preferred, *range(8444, 8544))):
+        if port not in reserved and free(port) and not run("ss", "-Hltn", f"sport = :{port}"):
+            return port
+    raise ValueError(tr("Не найден свободный внутренний порт Nginx", "No free internal Nginx port found"))
+
+
 def preflight(c, original, external_f2b):
     osinfo = platform.freedesktop_os_release()
     if osinfo["VERSION_ID"] not in {"ubuntu": ["22.04", "24.04", "26.04"], "debian": ["12", "13"]}.get(osinfo["ID"], []):
@@ -232,13 +241,15 @@ def preflight(c, original, external_f2b):
         raise ValueError("Existing nginx / Уже установлен nginx")
     if not external_f2b and Path("/etc/fail2ban/jail.local").exists():
         raise ValueError("Fail2ban: /etc/fail2ban/jail.local")
-    for port in (80, 443, 8443, 20530, c["port"], c["ssh"]):
+    for port in (80, 443, 20530, c["port"], c["ssh"]):
         if port == 80 and Path("/var/lib/xad-packages").is_file() and active("nginx"):
             continue
         if port != 22 and (not free(port) or run("ss", "-Hln", f"sport = :{port}")):
             raise ValueError(f"Port / Порт {port}")
     for domain in {c["domain"], c["panel_domain"]}:
         check_dns(domain)
+    c["site_port"] = choose_site_port(c, original)
+    print(tr("Внутренний HTTPS Nginx", "Internal Nginx HTTPS"), f"127.0.0.1:{c['site_port']}")
 
 
 def packages(external_f2b):

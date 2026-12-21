@@ -20,6 +20,16 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_internal_site_port_fallback(self):
+        c = config(ssh=8445, port=8444)
+        with patch.object(s, "free", side_effect=lambda port: port != 8443), \
+                patch.object(s, "run", return_value=""):
+            c["site_port"] = s.choose_site_port(c, [22])
+        self.assertEqual(c["site_port"], 8446)
+        self.assertIn("listen 127.0.0.1:8446", render.nginx(c))
+        payload, _ = render.inbound(c, "private", "public")
+        self.assertEqual(json.loads(payload["streamSettings"])["realitySettings"]["dest"], "127.0.0.1:8446")
+
     def test_existing_ufw_rules(self):
         with patch.object(s.shutil,"which",return_value="/usr/sbin/ufw"), \
                 patch.object(s,"run",side_effect=["Status: active", "Status: inactive", "ufw deny 22/tcp",
