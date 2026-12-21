@@ -83,6 +83,18 @@ try:
         verify([24242, 31234])
         s.rescue()
         verify([23232, 24242])
+        os.environ["SSH_CONNECTION"] = "127.0.0.1 33333 127.0.0.1 23232"
+        s.migrate(31234)
+        os.environ["SSH_CONNECTION"] = "127.0.0.1 33333 127.0.0.1 31234"
+        with patch.object(s, "set_ssh_jail", side_effect=RuntimeError("test failure")):
+            try:
+                s.confirm(31234)
+            except RuntimeError as err:
+                assert str(err) == "test failure"
+            else:
+                raise AssertionError("Expected failed confirmation")
+        verify([23232, 24242])
+        assert not (s.HOME/"pending").exists()
 finally:
     if server:
         server.terminate()

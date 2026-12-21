@@ -25,11 +25,11 @@ Install 3x-ui, Xray-core, VLESS REALITY Vision, Nginx, Certbot, UFW and Fail2ban
 
 **Use a disposable VPS with a provider console and disk snapshot.** Full Linux deployment is unverified. Targets include Ubuntu 22.04, 24.04, 26.04 LTS and Debian 12 and 13 on amd64 and arm64. Requires systemd, Python 3.10+, apt, running OpenSSH, two free GiB and direct public IPv4. Avoid hosts with other services, custom nftables or UFW rules. SSH can disconnect during migration. An idle Docker daemon may stay running. Any containers, including stopped ones, block setup before UFW changes.
 
-An existing Fail2ban installation allows SSH migration from port 22. During confirmation, both ports are listed in `/etc/fail2ban/jail.d/zz-xad-ssh.local`. After confirmation only the new port remains. Rollback and uninstall remove the override and restore the previous `sshd` jail state. Provider files stay intact. Keeping the original port leaves an active Fail2ban configuration untouched.
+During verification the wizard adds the new port alongside the original ports in UFW and in the Fail2ban `sshd` jail via `/etc/fail2ban/jail.d/zz-xad-ssh.local`. Confirmation removes only the port being replaced. Rollback and uninstall restore the initial configuration.
 
 ## Setup
 
-Installation checks live OpenSSH and ssh.socket listeners. Custom SSH ports, multiple listeners and nonstandard port configurations are preserved even when JSON requests a change. In this case there is no need to open 22 or confirm a migration. The confirmation instructions below only apply when moving from 22. Dry runs skip live SSH detection.
+The wizard detects OpenSSH and `ssh.socket` listeners. With multiple ports, it uses `SSH_CONNECTION` to select the current session. For example, migrating from 2222 to 49217 with a second listener on 2223 keeps 2223 and 49217. If the source is ambiguous, setup stops before network changes. Run as root over SSH. Dry runs skip live port detection.
 
 1. Point an unproxied A record at the VPS public IPv4. Use AAAA only with working IPv6. Repeat for an optional separate panel domain.
 2. Allow TCP ports 80, 443, current SSH ports, the new SSH port (if changing) and the panel port at your provider. The wizard shows the ports before confirmation. Restrict admin ports to your IP where possible.
@@ -50,7 +50,7 @@ ssh -p PORT USER@HOST
 sudo --preserve-env=SSH_CONNECTION xray-manager confirm
 ```
 
-As root run `xray-manager confirm`. Confirmation closes 22. On timeout a transient systemd timer attempts to restore port 22. It does not survive reboots. If necessary use the provider console, open 22 at the provider and run `sudo xray-manager rescue`. Retry with `sudo xray-manager ssh`.
+As root run `xray-manager confirm`. On error or five minutes without confirmation, the installer attempts to restore the original ports. If locked out, allow the original port at the provider and run `sudo xray-manager rescue` in the VPS console. Retry with `sudo xray-manager ssh`. The timer does not survive reboots.
 
 ## Versions and automation
 

@@ -10,6 +10,9 @@ main() {
     if (( !dry && EUID != 0 )); then
         command -v sudo >/dev/null || { echo "Run as root / Запустите от root" >&2; return 1; }
         elevate=(sudo)
+        if [[ -n ${SSH_CONNECTION:-} ]]; then
+            elevate+=(--preserve-env=SSH_CONNECTION)
+        fi
     fi
     if ! command -v python3 >/dev/null || ! command -v tar >/dev/null || ! command -v gzip >/dev/null; then
         if (( dry )); then

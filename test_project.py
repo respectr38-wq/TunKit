@@ -20,6 +20,28 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_socket_keeps_address_bindings(self):
+        listeners = ["0.0.0.0:2222", "[::]:2222", "127.0.0.1:24242"]
+        both = s.socket_override(listeners, [2222, 24242, 31234], 2222, 31234)
+        final = s.socket_override(listeners, [24242, 31234], 2222, 31234)
+        self.assertIn("ListenStream=0.0.0.0:2222", both)
+        self.assertNotIn(":2222", final)
+        for line in ("0.0.0.0:31234", "[::]:31234", "127.0.0.1:24242"):
+            self.assertIn("ListenStream=" + line, final)
+        self.assertNotIn("ListenStream=31234", final)
+
+    def test_service_command_preserves_options(self):
+        with patch.object(s, "run", side_effect=["ExecStart=/usr/sbin/sshd -D -p 2222 $SSHD_OPTS", "process"]):
+            command = s.service_command()
+        self.assertEqual(command, "/usr/sbin/sshd -D $SSHD_OPTS")
+        with patch.object(s, "run", side_effect=["", "listenaddress 127.0.0.1:2222"]):
+            with self.assertRaises(ValueError):
+                s.service_override(command, [31234])
+
+    def test_reject_occupied_ssh_target(self):
+        with self.assertRaises(ValueError):
+            s.final_ports([23232,24242],23232,24242)
+
     def test_idle_docker_and_external_fail2ban(self):
         with patch.object(s, "active", side_effect=lambda name: name in ("docker", "fail2ban")), \
                 patch.object(s, "run", return_value="") as run:
@@ -59,7 +81,7 @@ class Project(unittest.TestCase):
 
     def test_systemd_ssh_listener(self):
         with patch.dict(s.os.environ, SSH_CONNECTION=""), patch.object(s,"active",return_value=True), \
-                patch.object(s,"run",side_effect=["LISTEN 0 128 *:2200 *:* users:((\"systemd\",pid=1,fd=4))",
+                patch.object(s,"run",side_effect=["0", "LISTEN 0 128 *:2200 *:* users:((\"systemd\",pid=1,fd=4))",
                                                  "[::]:2200 (Stream)"]):
             self.assertEqual(s.ssh_ports(), [2200])
         with patch.dict(s.os.environ, SSH_CONNECTION=""):
@@ -188,6 +210,7 @@ class Project(unittest.TestCase):
                 patch.object(s,"active",return_value=True), \
                 patch.object(s,"run",return_value="") as run,patch.object(s,"ssh_apply") as apply:
             (s.HOME/"pending").touch()
+            (s.HOME/"original-ssh-ports").write_text("22")
             with patch.object(s,"set_ssh_jail") as jail:
                 s.confirm(12345)
                 jail.assert_called_once_with([12345])
@@ -245,6 +268,7 @@ class Project(unittest.TestCase):
     @patch.object(s,"run")
     def test_ssh_rollback(self,run,apply,rescue,active):
         with tempfile.TemporaryDirectory() as tmp,patch.object(s,"HOME",Path(tmp)):
+            (s.HOME/"original-ssh-ports").write_text("22")
             with patch.object(s,"set_ssh_jail") as jail, patch.object(s,"ssh_ports",return_value=[22]), \
                     patch.object(s,"service_command",return_value="/usr/sbin/sshd -D"), \
                     patch.object(s,"service_override"),self.assertRaises(RuntimeError):

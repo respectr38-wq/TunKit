@@ -58,6 +58,7 @@ def ssh_ports(check_session=True):
     """Use live listeners, including ssh.socket before sshd accepts a connection."""
     listeners = set()
     ports = set()
+    main_pid = run("systemctl", "show", "ssh.service", "-p", "MainPID", "--value", check=False)
     for line in run("ss", "-Hlnpt").splitlines():
         fields = line.split()
         if len(fields) < 5:
@@ -65,7 +66,8 @@ def ssh_ports(check_session=True):
         number = fields[3].rsplit(":", 1)[-1]
         if number.isdecimal():
             listeners.add(int(number))
-            if '"sshd",' in line:
+            if '"sshd",' in line and (not main_pid.isdecimal() or main_pid == "0" or
+                                      f'"sshd",pid={main_pid},' in line):
                 ports.add(int(number))
     if active("ssh.socket"):
         listen = run("systemctl", "show", "ssh.socket", "-p", "Listen", "--value")
@@ -107,7 +109,7 @@ def final_ports(original, old, target):
 
 def saved_ports():
     path = HOME / "original-ssh-ports"
-    return list(map(int, path.read_text().split())) if path.exists() else [22]
+    return list(map(int, path.read_text().split()))
 
 
 def service_conflicts(verbose=True):
@@ -300,6 +302,8 @@ def service_override(command, ports):
 
 
 def socket_listeners():
+    if run("systemctl", "show", "ssh.service", "-p", "KillMode", "--value") != "process":
+        raise ValueError("ssh.service: KillMode=process required to keep active sessions")
     listen = run("systemctl", "show", "ssh.socket", "-p", "Listen", "--value")
     return re.findall(r"(\S+) \(Stream\)", listen)
 
@@ -353,10 +357,12 @@ def rescue():
         ssh_apply([])
         (HOME/"ssh-applied").unlink(missing_ok=True)
     target = HOME/"ssh-target"
-    if target.exists():
-        run("ufw", "--force", "delete", "allow", f"{int(target.read_text())}/tcp", check=False)
-        target.unlink()
-    restore_ssh_jail()
+    try:
+        if target.exists():
+            run("ufw", "--force", "delete", "allow", f"{int(target.read_text())}/tcp")
+            target.unlink()
+    finally:
+        restore_ssh_jail()
     (HOME/"pending").unlink(missing_ok=True)
     run("systemctl", "stop", TIMER+".timer", check=False)
     print(tr("Восстановлены порты SSH", "Restored SSH ports"), original, flush=True)
