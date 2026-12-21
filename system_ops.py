@@ -224,8 +224,17 @@ def set_ssh_jail(ports):
     values = ",".join(map(str, ports))
     put(SSH_JAIL, f"# Xray AutoDeploy\n[sshd]\nenabled = true\nport = {values}\n")
     run("fail2ban-client", "-t")
-    run("fail2ban-client", "reload", "sshd")
+    if ssh_jail_running():
+        run("fail2ban-client", "reload", "sshd")
+    else:
+        # A targeted reload cannot create a jail that is not running.
+        run("fail2ban-client", "reload")
     run("fail2ban-client", "status", "sshd")
+    actions = run("fail2ban-client", "get", "sshd", "actions").splitlines()[1:]
+    for action in actions:
+        current = run("fail2ban-client", "get", "sshd", "action", action.strip(), "port", check=False)
+        if current and current.replace(" ", "") != values:
+            raise RuntimeError(tr("Fail2ban не применил порты SSH", "Fail2ban did not apply SSH ports"))
     print(tr("Порты SSH в Fail2ban", "Fail2ban SSH ports"), values, flush=True)
 
 

@@ -23,7 +23,9 @@ Review the summary and allow the listed ports at your provider. Press **1** to s
 
 Install 3x-ui, Xray-core, VLESS REALITY Vision, Nginx, Certbot, UFW and Fail2ban with an interactive wizard or JSON. The panel binds to 127.0.0.1:20530 behind an HTTPS reverse proxy. REALITY forwards ordinary HTTPS requests on 443 to the local Nexora API demo on 8443. Without VPN, Nginx listens on 443 directly.
 
-**Use a disposable VPS with a provider console and disk snapshot.** Full Linux deployment is unverified. Targets include Ubuntu 22.04, 24.04, 26.04 LTS and Debian 12 and 13 on amd64 and arm64. Requires systemd, Python 3.10+, apt, running OpenSSH, two free GiB and direct public IPv4. Avoid hosts with other services, custom nftables or UFW rules. SSH can disconnect during migration. An idle Docker daemon may stay running. Any containers, including stopped ones, block setup before UFW changes. An active Fail2ban instance keeps its configuration and current SSH ports. Check SSH protection with `sudo fail2ban-client status sshd`.
+**Use a disposable VPS with a provider console and disk snapshot.** Full Linux deployment is unverified. Targets include Ubuntu 22.04, 24.04, 26.04 LTS and Debian 12 and 13 on amd64 and arm64. Requires systemd, Python 3.10+, apt, running OpenSSH, two free GiB and direct public IPv4. Avoid hosts with other services, custom nftables or UFW rules. SSH can disconnect during migration. An idle Docker daemon may stay running. Any containers, including stopped ones, block setup before UFW changes.
+
+An existing Fail2ban installation allows SSH migration from port 22. During confirmation, both ports are listed in `/etc/fail2ban/jail.d/zz-xad-ssh.local`. After confirmation only the new port remains. Rollback and uninstall remove the override and restore the previous `sshd` jail state. Provider files stay intact. Keeping the original port leaves an active Fail2ban configuration untouched.
 
 ## Setup
 
