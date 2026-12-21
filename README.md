@@ -2,6 +2,16 @@
 
 [English](README.en.md) · [Проверка на VPS / VPS checklist](tests/VPS.md)
 
+## Установка одной командой
+
+На чистом тестовом VPS со снимком диска и доступом к консоли провайдера вставьте эту команду в терминал SSH.
+
+```bash
+( set -e; S=; if [ "$(id -u)" != 0 ]; then S=sudo; fi; $S apt-get update && $S apt-get install -y git python3 ca-certificates && d=$(mktemp -d) && git -c credential.helper= clone --depth 1 --branch main https://github.com/respectr38-wq/xray-autodeploy.git "$d" && $S bash "$d/install.sh" --lang ru )
+```
+
+Для приватного репозитория введите логин GitHub в поле Username и токен с доступом **Contents → Read-only** только к этому репозиторию в поле Password. Ввод токена скрыт. Не вставляйте его в команду. После загрузки откроется мастер на русском языке.
+
 Интерактивная установка 3x-ui, Xray-core, VLESS REALITY Vision, Nginx, Certbot, UFW и Fail2ban. Панель слушает 127.0.0.1:20530. Nginx публикует её по HTTPS на отдельном порту. Сайт Nexora API принимает обычные запросы через REALITY на 443 и локальный HTTPS на 8443. При отключении VPN Nginx сам занимает 443.
 
 **Используйте одноразовый тестовый VPS с консолью провайдера и снимком диска.** Полный цикл на Linux ещё не подтверждён. Целевые ОС — Ubuntu 22.04, 24.04, 26.04 LTS и Debian 12, 13 на amd64 или arm64. Нужны systemd, Python 3.10+, apt, SSH на 22, два свободных ГиБ и прямой публичный IPv4. Не используйте на сервере с чужими сервисами, Docker, правилами nftables или настроенным UFW. Смена порта может оборвать SSH.
