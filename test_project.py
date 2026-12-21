@@ -323,12 +323,28 @@ class Project(unittest.TestCase):
                 self.assertEqual(second[0], stream)
                 db.execute("ALTER TABLE inbounds ADD COLUMN share_addr_strategy TEXT DEFAULT 'node'")
                 db.execute("ALTER TABLE inbounds ADD COLUMN share_addr TEXT DEFAULT ''")
+                db.execute("UPDATE inbounds SET settings = '{}' WHERE id = 1")
+                db.execute("CREATE TABLE clients (id INTEGER, uuid TEXT)")
+                db.execute("INSERT INTO clients VALUES (9, 'test-id')")
+                db.execute("CREATE TABLE client_inbounds (client_id INTEGER, inbound_id INTEGER)")
+                db.execute("INSERT INTO client_inbounds VALUES (9, 1)")
+                db.execute("CREATE TABLE hosts (id INTEGER, inbound_id INTEGER, address TEXT, port INTEGER)")
+                db.executemany("INSERT INTO hosts VALUES (?, ?, ?, ?)", [
+                    (1, 1, "192.0.2.1", 0), (2, 1, "[2001:db8::1]", 8443),
+                    (3, 1, "custom.example.org", 8443), (4, 2, "192.0.2.2", 443),
+                ])
                 db.commit()
+                c["domain"] = "vpn.other-example.org"
                 with patch.multiple(panel, DB=path, LINK=link):
                     panel.repair_share_address(c)
                 self.assertEqual(
                     db.execute("SELECT share_addr_strategy, share_addr FROM inbounds ORDER BY id").fetchall(),
-                    [("custom", "api.example.com"), ("node", "")],
+                    [("custom", "vpn.other-example.org"), ("node", "")],
+                )
+                self.assertEqual(
+                    db.execute("SELECT address, port FROM hosts ORDER BY id").fetchall(),
+                    [("vpn.other-example.org", 443), ("vpn.other-example.org", 443),
+                     ("custom.example.org", 8443), ("192.0.2.2", 443)],
                 )
 
     def test_archive(self):

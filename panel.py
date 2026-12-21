@@ -1,4 +1,5 @@
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -188,6 +189,17 @@ def repair_share_address(c):
     with closing(sqlite3.connect(db_file)) as db, db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(inbounds)")}
         supports_share_address = {"share_addr_strategy", "share_addr"} <= columns
+        client_columns = {row[1] for row in db.execute("PRAGMA table_info(clients)")}
+        binding_columns = {row[1] for row in db.execute("PRAGMA table_info(client_inbounds)")}
+        host_columns = {row[1] for row in db.execute("PRAGMA table_info(hosts)")}
+        linked_inbounds = set()
+        if {"id", "uuid"} <= client_columns and {"client_id", "inbound_id"} <= binding_columns:
+            linked_inbounds = {
+                row[0] for row in db.execute(
+                    "SELECT ci.inbound_id FROM client_inbounds ci JOIN clients c ON c.id = ci.client_id WHERE c.uuid = ?",
+                    (client_id,),
+                )
+            }
         rows = db.execute(
             "SELECT id, port, settings, stream_settings FROM inbounds WHERE protocol = ? AND remark = ?",
             ("vless", "Xray AutoDeploy"),
@@ -195,7 +207,8 @@ def repair_share_address(c):
         for inbound_id, port, client_settings, stream_settings in rows:
             clients = json.loads(client_settings).get("clients", [])
             stream = json.loads(stream_settings)
-            if stream.get("security") != "reality" or not any(client.get("id") == client_id for client in clients):
+            owns_inbound = inbound_id in linked_inbounds or any(client.get("id") == client_id for client in clients)
+            if stream.get("security") != "reality" or not owns_inbound:
                 continue
             address = share_address(c["domain"], port)
             if stream.get("externalProxy") != address:
@@ -206,6 +219,13 @@ def repair_share_address(c):
                     "UPDATE inbounds SET share_addr_strategy = ?, share_addr = ? WHERE id = ?",
                     ("custom", c["domain"], inbound_id),
                 )
+            if {"id", "inbound_id", "address", "port"} <= host_columns:
+                for host_id, hostname in db.execute("SELECT id, address FROM hosts WHERE inbound_id = ?", (inbound_id,)):
+                    try:
+                        ipaddress.ip_address((hostname or "").strip().strip("[]"))
+                    except ValueError:
+                        continue
+                    db.execute("UPDATE hosts SET address = ?, port = ? WHERE id = ?", (c["domain"], port, host_id))
 
 
 def update(c, change_panel, change_core):
