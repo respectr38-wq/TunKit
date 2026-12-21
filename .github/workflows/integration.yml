@@ -12,4 +12,12 @@ jobs:
         image: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'debian:12', 'debian:13']
     steps:
       - uses: actions/checkout@v4
-      - run: docker run --rm -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" bash tests/integration.sh
+      - name: Fetch release metadata with the runner's API quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/MHSanaei/3x-ui/releases/tags/v3.12.0 > "$RUNNER_TEMP/release.json"
+      - name: Test release inside disposable container
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src \
+            -v "$RUNNER_TEMP/release.json:/release.json:ro" \
+            "${{ matrix.image }}" bash tests/integration.sh

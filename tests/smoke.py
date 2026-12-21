@@ -1,4 +1,5 @@
 """Disposable container only. Run real panel and nginx without systemd."""
+import json
 import os
 import shutil
 import subprocess
@@ -18,7 +19,13 @@ if not Path("/.dockerenv").exists() or s.UI.exists() or s.DB.exists():
     sys.exit(2)
 c = settings.normalize(dict(domain="api.example.com", panel="v3.12.0", ssh=22, port=33245))
 os.environ["CURL_CA_BUNDLE"] = "/etc/letsencrypt/live/api.example.com/fullchain.pem"
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory() as tmp, patch.object(versions, "api", wraps=versions.api) as api:
+    metadata = Path("/release.json")
+    if metadata.is_file():
+        release = json.loads(metadata.read_text())
+        if release["tag_name"] != c["panel"]:
+            raise RuntimeError("Unexpected panel version")
+        api.return_value = release
     target, _ = versions.stage(c,s.run("dpkg","--print-architecture"),Path(tmp))
     shutil.copytree(target,s.UI)
 s.put(s.NG,render.nginx(c))
