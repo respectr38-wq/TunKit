@@ -20,6 +20,34 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_idle_docker_and_external_fail2ban(self):
+        with patch.object(s, "active", side_effect=lambda name: name in ("docker", "fail2ban")), \
+                patch.object(s, "run", return_value="") as run:
+            s.check_services()
+            run.assert_called_once_with("docker", "--host", "unix:///var/run/docker.sock", "ps", "-aq")
+
+    def test_service_errors_include_all_names(self):
+        with patch.object(s, "active", side_effect=lambda name: name in ("docker", "firewalld", "xray")), \
+                patch.object(s, "run", return_value="abc\ndef"):
+            with self.assertRaises(ValueError) as error:
+                s.check_services()
+            for name in ("Docker", "firewalld.service", "xray.service"):
+                self.assertIn(name, str(error.exception))
+
+    def test_unreachable_docker_stops(self):
+        with patch.object(s,"active",side_effect=lambda name: name == "docker"), \
+                patch.object(s,"run",side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(ValueError, "Docker"):
+                s.check_services()
+
+    def test_external_fail2ban_is_preserved(self):
+        with patch.object(s,"ssh_ports",return_value=[2222]), patch.object(s,"run") as run, \
+                patch.object(s,"ping"), patch.object(s,"put") as put:
+            s.firewall(config(ssh=22,port=38452), [2222], external_f2b=True)
+            run.assert_any_call("ufw", "allow", "2222/tcp")
+            self.assertFalse(any("fail2ban" in a.args for a in run.call_args_list))
+            put.assert_not_called()
+
     def test_detect_live_ssh(self):
         listeners = ('LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=123,fd=3))\n'
                      'LISTEN 0 128 [::]:2222 [::]:* users:(("sshd",pid=123,fd=4))\n'

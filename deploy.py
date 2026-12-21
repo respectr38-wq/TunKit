@@ -62,6 +62,12 @@ def start_menu(preview=False):
         if n in ("1", "2") and not installed:
             return "quick" if n == "1" else "guided"
         if n == "4" and not installed:
+            if not preview and sys.platform == "linux":
+                for issue in s.service_conflicts():
+                    print("! " + issue)
+                if s.active("fail2ban"):
+                    print(tr("Fail2ban уже работает. Сохраним настройки и порты SSH.",
+                             "Fail2ban already runs. Keeping its settings and SSH ports."))
             print(tr("Проверка локальных TCP-портов. Внешний файерволл проверяется у хостера.",
                      "Local TCP port check. Check the external firewall with your provider."))
             for port in (80, 443, 8443, 20530):
@@ -123,12 +129,15 @@ def cleanup():
         s.run("ufw", "--force", "disable")
         shutil.copytree(s.HOME/"ufw", "/etc/ufw", dirs_exist_ok=True)
         shutil.copy2(s.HOME/"ufw-default", "/etc/default/ufw")
-    for p in (s.NG,s.HOOK,s.UNIT,s.JAIL,s.MANAGER):
+    managed_jail = s.JAIL.exists() and not (s.HOME/"external-fail2ban").exists()
+    if managed_jail:
+        s.JAIL.unlink()
+    for p in (s.NG,s.HOOK,s.UNIT,s.MANAGER):
         p.unlink(missing_ok=True)
     s.run("systemctl","daemon-reload")
     if s.active("nginx"):
         s.reload_web()
-    if s.active("fail2ban"):
+    if managed_jail and s.active("fail2ban"):
         s.run("systemctl","restart","fail2ban")
     for p in (s.WWW,s.UI,s.DB,s.APP):
         if p.exists():
@@ -138,10 +147,10 @@ def cleanup():
     print(tr("Архив и секреты", "Archive and credentials"), dest)
 
 
-def install(c, original):
+def install(c, original, external_f2b):
     print(tr("[1/6] Проверка сервера, портов и DNS", "[1/6] Checking server, ports and DNS"), flush=True)
     logging.info("preflight")
-    s.preflight(c, original)
+    s.preflight(c, original, external_f2b)
     arch = s.run("dpkg","--print-architecture")
     if arch not in ("amd64","arm64"):
         raise ValueError(arch)
@@ -156,7 +165,10 @@ def install(c, original):
             s.put(s.HOME / "original-ssh-ports", " ".join(map(str, original)), 0o600)
             logging.info("dependencies")
             print(tr("[3/6] Установка зависимостей", "[3/6] Installing dependencies"), flush=True)
-            s.packages()
+            if external_f2b:
+                (s.HOME/"external-fail2ban").touch()
+            s.packages(external_f2b)
+            s.check_services()
             shutil.copy2("/etc/default/ufw", s.HOME/"ufw-default")
             shutil.copytree("/etc/ufw", s.HOME/"ufw-copy")
             (s.HOME/"ufw-copy").rename(s.HOME/"ufw")
@@ -168,7 +180,7 @@ def install(c, original):
             s.put(s.MANAGER, '#!/bin/sh\nexec /bin/bash /opt/xray-autodeploy/install.sh "$@"\n', 0o755)
             logging.info("UFW and Fail2ban")
             print(tr("[4/6] Настройка UFW и защиты SSH", "[4/6] Configuring UFW and SSH protection"), flush=True)
-            s.firewall(c, original)
+            s.firewall(c, original, external_f2b)
             logging.info("nginx and ACME")
             print(tr("[5/6] Настройка сайта и выпуск сертификатов", "[5/6] Setting up website and certificates"), flush=True)
             panel.web(c)
@@ -349,11 +361,18 @@ def main():
                     return
             original = [22]
             keep = False
+            external_f2b = False
             if not args.dry_run and sys.platform == "linux" and os.geteuid() == 0:
                 os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                s.check_services(verbose=True)
+                external_f2b = s.active("fail2ban")
                 original = s.ssh_ports()
-                keep = s.preserve_ssh(original)
-                if keep:
+                keep = external_f2b or s.preserve_ssh(original)
+                if external_f2b:
+                    print(tr("Fail2ban уже работает. Не меняем его настройки и сохраняем порты SSH",
+                             "Fail2ban is already running. Keeping its settings and current SSH ports"),
+                          ", ".join(map(str, original)))
+                elif keep:
                     print(tr("Обнаружена особая настройка SSH. Сохраняем текущие порты без изменения",
                              "Custom SSH configuration detected. Keeping existing ports unchanged"),
                           ", ".join(map(str, original)))
@@ -383,7 +402,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             logging.info("start")
             if args.command == "install":
-                install(c, original)
+                install(c, original, external_f2b)
             elif args.command == "rescue":
                 if (s.HOME/"pending").exists():
                     s.rescue()

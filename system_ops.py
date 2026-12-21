@@ -94,7 +94,38 @@ def saved_ports():
     return list(map(int, path.read_text().split())) if path.exists() else [22]
 
 
-def preflight(c, original):
+def service_conflicts(verbose=True):
+    reasons = {
+        "firewalld": tr("уже управляет файерволлом", "already manages the firewall"),
+        "nftables": tr("обнаружена служба сетевых правил", "network rules service is active"),
+        "xray": tr("уже запущено ядро Xray", "Xray is already running"),
+        "x-ui": tr("панель уже запущена", "panel is already running"),
+    }
+    issues = [f"{name}.service — {reason}" for name, reason in reasons.items() if active(name)]
+    if active("docker"):
+        try:
+            ids = run("docker", "--host", "unix:///var/run/docker.sock", "ps", "-aq").splitlines()
+        except (OSError, RuntimeError):
+            issues.append(tr("Docker — не удалось проверить локальный Docker. Выполните docker ps -a",
+                             "Docker — cannot inspect local engine. Run docker ps -a"))
+        else:
+            if ids:
+                issues.append(tr("Docker — контейнеров, включая остановленные", "Docker — containers including stopped")
+                              + f" {len(ids)}. " + tr("Проверьте docker ps -a перед изменением UFW.",
+                                                       "Review docker ps -a before changing UFW."))
+            elif verbose:
+                print(tr("Docker запущен без контейнеров. Оставляем его включённым.",
+                         "Docker is running without containers. Leaving it running."))
+    return issues
+
+
+def check_services(verbose=False):
+    issues = service_conflicts(verbose)
+    if issues:
+        raise ValueError(tr("Конфликт служб", "Service conflicts") + "\n  " + "\n  ".join(issues))
+
+
+def preflight(c, original, external_f2b):
     osinfo = platform.freedesktop_os_release()
     if osinfo["VERSION_ID"] not in {"ubuntu": ["22.04", "24.04", "26.04"], "debian": ["12", "13"]}.get(osinfo["ID"], []):
         raise ValueError(str(osinfo))
@@ -104,15 +135,16 @@ def preflight(c, original):
     if ssh_ports() != original or (c["ssh"] != 22 and preserve_ssh(original)):
         raise ValueError(tr("Настройки SSH изменились. Запустите мастер повторно.",
                             "SSH settings changed. Restart the wizard."))
-    for p in (UI, DB, APP, HOME, WWW, NG, SSH, SOCKET, JAIL, HOOK, UNIT, MANAGER,
-              Path("/etc/fail2ban/jail.local")):
+    check_services()
+    if active("fail2ban") != external_f2b:
+        raise ValueError(tr("Состояние Fail2ban изменилось. Повторите запуск.", "Fail2ban state changed. Retry setup."))
+    for p in (UI, DB, APP, HOME, WWW, NG, SSH, SOCKET, JAIL, HOOK, UNIT, MANAGER):
         if p.exists() or p.is_symlink():
             raise ValueError(f"{p} already exists / уже существует")
     if Path("/etc/nginx/nginx.conf").exists() and not Path("/var/lib/xad-packages").is_file():
         raise ValueError("Existing nginx / Уже установлен nginx")
-    if any(active(s) for s in ("docker", "firewalld", "nftables", "xray", "x-ui")) or (
-            active("fail2ban") and not Path("/var/lib/xad-packages").is_file()):
-        raise ValueError("Existing services / Конфликт служб")
+    if not external_f2b and Path("/etc/fail2ban/jail.local").exists():
+        raise ValueError("Fail2ban: /etc/fail2ban/jail.local")
     if shutil.which("ufw") and ("Status: active" in run("ufw", "status") or re.search("^ufw ", run("ufw", "show", "added"), re.M)):
         raise ValueError("Existing UFW rules / Уже настроен UFW")
     for port in (80, 443, 8443, 20530, c["port"], c["ssh"]):
@@ -124,11 +156,12 @@ def preflight(c, original):
         check_dns(domain)
 
 
-def packages():
+def packages(external_f2b):
     print(tr("Устанавливаю пакеты…", "Installing packages…"))
     os.environ["DEBIAN_FRONTEND"] = "noninteractive"
     run("apt-get", "update")
-    run("apt-get", "install", "-y", "nginx", "certbot", "ufw", "fail2ban", "python3-systemd",
+    extras = [] if external_f2b else ["fail2ban", "python3-systemd"]
+    run("apt-get", "install", "-y", "nginx", "certbot", "ufw", *extras,
         "qrencode", "openssl", "ca-certificates", "curl", "iproute2")
     Path("/var/lib/xad-packages").touch()
     if "IPV6=yes" not in Path("/etc/default/ufw").read_text():
@@ -155,7 +188,7 @@ def panel_rule(c, delete=False):
     run("ufw", *args, "allow", "from", c["admin"] or "any", "to", "any", "port", c["port"], "proto", "tcp")
 
 
-def firewall(c, original):
+def firewall(c, original, external_f2b=False):
     if ssh_ports() != original:
         raise ValueError(tr("Порты SSH изменились перед включением UFW", "SSH ports changed before enabling UFW"))
     allowed = set(original)
@@ -168,6 +201,8 @@ def firewall(c, original):
     run("ufw", "default", "allow", "outgoing")
     ping(c["ping"])
     run("ufw", "--force", "enable")
+    if external_f2b:
+        return
     ports = ",".join(map(str, sorted(allowed)))
     put(JAIL, f"[sshd]\nenabled = true\nbackend = systemd\nport = {ports}\nmaxretry = 5\nbantime = 600\n")
     run("systemctl", "enable", "fail2ban")
