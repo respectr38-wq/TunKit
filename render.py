@@ -57,20 +57,26 @@ server {{
 """
 
 
+def share_address(domain, port=443):
+    return [dict(forceTls="same", dest=domain, port=port, remark="")]
+
+
 def inbound(c, private, public):
     uid, sid, domain = str(uuid.uuid4()), secrets.token_hex(8), c["domain"]
+    fingerprint = c.get("fingerprint", "chrome")
     client = dict(id=uid, email=c["client"], enable=True, flow="xtls-rprx-vision",
                   totalGB=c["gb"] * 2**30, subId=secrets.token_hex(8), limitIp=0,
                   expiryTime=int((time.time()+86400*c["days"])*1000) if c["days"] else 0)
     reality = dict(show=False, xver=0, dest=f"127.0.0.1:{c.get('site_port', 8443)}", serverNames=[domain],
                    privateKey=private, shortIds=[sid],
-                   settings=dict(publicKey=public, fingerprint="chrome", serverName=domain, spiderX="/"))
+                   settings=dict(publicKey=public, fingerprint=fingerprint, serverName=domain, spiderX="/"))
     stream = dict(network="tcp", security="reality", realitySettings=reality,
-                  tcpSettings=dict(acceptProxyProtocol=False, header=dict(type="none")))
+                  tcpSettings=dict(acceptProxyProtocol=False, header=dict(type="none")),
+                  externalProxy=share_address(domain))
     payload = dict(enable=True, port=443, listen="", protocol="vless", remark="Xray AutoDeploy",
                    up=0, down=0, total=0, expiryTime=0, sniffing='{"enabled":false}',
                    settings=json.dumps(dict(clients=[client], decryption="none", fallbacks=[])),
                    streamSettings=json.dumps(stream))
     params = dict(encryption="none", security="reality", type="tcp", flow=client["flow"],
-                  sni=domain, fp="chrome", pbk=public, sid=sid)
+                  sni=domain, fp=fingerprint, pbk=public, sid=sid)
     return payload, f"vless://{uid}@{domain}:443?{urlencode(params)}#{c['client']}"

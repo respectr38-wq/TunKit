@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 
 import deploy
 import panel
@@ -286,14 +286,40 @@ class Project(unittest.TestCase):
         self.assertNotIn(c["password"],site)
 
     def test_inbound(self):
-        c = config(gb=2,days=3)
+        c = config(gb=2,days=3, fingerprint="firefox", panel_domain="panel.example.org")
         data, link = render.inbound(c,"SECRET","PUBLIC")
         self.assertNotIn("SECRET",link)
         self.assertIn("pbk=PUBLIC",link)
+        stream = json.loads(data["streamSettings"])
+        self.assertIn("@api.example.com:443", link)
+        self.assertIn("fp=firefox", link)
+        self.assertEqual(stream["realitySettings"]["settings"]["fingerprint"], "firefox")
+        self.assertEqual(stream["realitySettings"]["dest"], "127.0.0.1:8443")
+        self.assertEqual(stream["externalProxy"][0]["dest"], "api.example.com")
         client = json.loads(data["settings"])["clients"][0]
         self.assertEqual(client["totalGB"],2**31)
         self.assertIn(client["id"],link)
         self.assertIn(json.loads(data["streamSettings"])["realitySettings"]["shortIds"][0],link)
+
+    def test_share_address_repair_preserves_other_inbounds(self):
+        c = config(panel_domain="panel.example.org")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            link = path/"client.txt"
+            link.write_text("vless://test-id@api.example.com:443")
+            stream = json.dumps({"security": "reality", "realitySettings": {"dest": "127.0.0.1:8444"}})
+            with closing(panel.sqlite3.connect(path/"x-ui.db")) as db, db:
+                db.execute("CREATE TABLE inbounds (id INTEGER, port INTEGER, protocol TEXT, remark TEXT, settings TEXT, stream_settings TEXT)")
+                for number, client in [(1, "test-id"), (2, "other")]:
+                    db.execute("INSERT INTO inbounds VALUES (?, 443, 'vless', 'Xray AutoDeploy', ?, ?)",
+                               (number, json.dumps({"clients": [{"id": client}]}), stream))
+                db.commit()
+                with patch.multiple(panel, DB=path, LINK=link):
+                    panel.repair_share_address(c)
+                first, second = db.execute("SELECT stream_settings FROM inbounds ORDER BY id").fetchall()
+                self.assertEqual(json.loads(first[0])["externalProxy"][0]["dest"], "api.example.com")
+                self.assertEqual(json.loads(first[0])["realitySettings"]["dest"], "127.0.0.1:8444")
+                self.assertEqual(second[0], stream)
 
     def test_archive(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -78,6 +78,7 @@ def wizard(quick=False):
              "and your VPS public IPv4. Disable proxying. Only use AAAA with working IPv6."))
     domain(c, "domain")
     if quick:
+        c["fingerprint"] = "firefox"
         return c
     section("Шаг 2. Версии программ и тип клиента", "Step 2. Software versions and client type")
     mode = versions.menu(tr, tr("Как установить панель 3x-ui и ядро Xray?", "How should we install 3x-ui and Xray?"), [
@@ -208,6 +209,8 @@ def normalize(data):
     for key in ("panel", "core"):
         if c[key] != "latest" and not (key == "core" and c[key] == "bundled"):
             c[key] = versions.tag(c[key])
+    if c["fingerprint"] not in ("chrome", "firefox"):
+        raise ValueError("fingerprint")
     if c["profile"] not in PROFILES or not 0 <= c["gb"] <= 1000000 or not 0 <= c["days"] <= 36500:
         raise ValueError("profile / gb / days")
     if c["admin"]:

@@ -4,12 +4,15 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import versions
-from render import inbound, nginx
+from render import inbound, nginx, share_address
 from settings import tr
 from system_ops import HOME, UI, DB, NG, UNIT, WWW, HOOK, run, put, reload_web, active
 
@@ -175,6 +178,29 @@ def restore(dest):
     health(c)
 
 
+def repair_share_address(c):
+    if not c["vpn"] or not LINK.is_file():
+        return
+    client_id = urlsplit(LINK.read_text().strip()).username
+    db_file = DB/"x-ui.db"
+    if not client_id or not db_file.is_file():
+        return
+    with closing(sqlite3.connect(db_file)) as db, db:
+        rows = db.execute(
+            "SELECT id, port, settings, stream_settings FROM inbounds WHERE protocol = ? AND remark = ?",
+            ("vless", "Xray AutoDeploy"),
+        ).fetchall()
+        for inbound_id, port, client_settings, stream_settings in rows:
+            clients = json.loads(client_settings).get("clients", [])
+            stream = json.loads(stream_settings)
+            if stream.get("security") != "reality" or not any(client.get("id") == client_id for client in clients):
+                continue
+            address = share_address(c["domain"], port)
+            if stream.get("externalProxy") != address:
+                stream["externalProxy"] = address
+                db.execute("UPDATE inbounds SET stream_settings = ? WHERE id = ?", (json.dumps(stream), inbound_id))
+
+
 def update(c, change_panel, change_core):
     with tempfile.TemporaryDirectory(dir=HOME) as tmp:
         selection = dict(c, core="bundled") if change_panel and not change_core else c
@@ -194,6 +220,7 @@ def update(c, change_panel, change_core):
                 cli("migrate")
             else:
                 shutil.copy2(exe, binary())
+            repair_share_address(c)
             run("systemctl", "start", "x-ui")
             health(c)
             save(c)
