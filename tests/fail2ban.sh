@@ -48,6 +48,7 @@ fail2ban-client reload
 PYTHONPATH=/src python3 -B tests/ssh_migration.py
 ufw allow 80/tcp comment 'Existing HTTP rule'
 ufw deny from 203.0.113.8 to any port 25 proto tcp
+ufw --force enable
 python3 -B - <<'PY'
 import system_ops as s
 
@@ -61,5 +62,5 @@ s.run("ufw", "allow", "993/tcp")
 assert len(s.ufw_rules()) == len(original) + 3
 s.remove_managed_ufw_rules()
 assert s.ufw_rules() == original + ["ufw allow 993/tcp"], s.ufw_rules()
-assert s.run("ufw", "status").startswith("Status: inactive")
+assert s.run("ufw", "status").startswith("Status: active")
 PY
