@@ -42,7 +42,7 @@ def invoke(*args, **kwargs):
             return "active"
         return ""
     if args[0] == "systemd-run":
-        assert "--on-active=5m" in args
+        assert "--on-active=10m" in args
         return ""
     if args[0] == "ufw":
         real_run("ufw", "--dry-run", *args[1:])

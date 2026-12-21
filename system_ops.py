@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from settings import tr, free
+from settings import tr, free, SSH_CONFIRM_MINUTES
 
 HOME = Path("/var/lib/xad")
 APP = Path("/opt/xray-autodeploy")
@@ -480,7 +480,7 @@ def migrate(port):
     print(tr("Не закрывайте текущий сеанс SSH.", "Keep your SSH session open."), old, "→", port, flush=True)
     (HOME/"pending").touch()
     try:
-        run("systemd-run", "--collect", "--unit="+TIMER, "--on-active=5m", MANAGER, "rescue")
+        run("systemd-run", "--collect", "--unit="+TIMER, f"--on-active={SSH_CONFIRM_MINUTES}m", MANAGER, "rescue")
         set_ssh_jail(both)
         put(HOME/"ssh-target", str(port), 0o600)
         ssh_ufw(port)
@@ -489,10 +489,6 @@ def migrate(port):
     except BaseException:
         rescue()
         raise
-    print(tr("В течение 5 минут войдите во втором окне через новый порт. Без подтверждения вернётся порт",
-             "Log in on the new port within 5 minutes. Without confirmation the original port will be restored"), old)
-    print("sudo --preserve-env=SSH_CONNECTION xray-manager confirm", flush=True)
-    print(tr("Если вошли как root", "If logged in as root"), "→ xray-manager confirm")
 
 
 def confirm(port):

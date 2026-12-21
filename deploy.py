@@ -129,9 +129,9 @@ def confirm_plan(c, original=(22,)):
              "Use a fresh VPS with a snapshot and console access. Setup configures UFW and Fail2ban.\n"
              "Allow these inbound TCP ports at your provider"), ", ".join(map(str, sorted(required))))
     if c["ssh"] != 22:
-        print(tr("Не закрывайте текущий сеанс. После установки за 5 минут подтвердите вход через новый порт.\n"
+        print(tr(f"Не закрывайте текущий сеанс. После установки подтвердите вход через новый порт за {settings.SSH_CONFIRM_MINUTES} минут.\n"
                  "Без подтверждения таймер попытается вернуть исходный порт",
-                 "Keep this session open. After setup confirm a new SSH login within 5 minutes.\n"
+                 f"Keep this session open. After setup confirm a new SSH login within {settings.SSH_CONFIRM_MINUTES} minutes.\n"
                  "Otherwise the timer will attempt to restore the original port"), s.source_port(original))
     print("Let's Encrypt  https://letsencrypt.org/repository/")
     return settings.pick(tr("Начать установку?", "Start installation?"),
@@ -176,6 +176,28 @@ def ssh_command(c):
     user = os.environ.get("SUDO_USER") or s.run("id", "-un")
     destination = shlex.quote(f"{user}@{c['domain']}")
     return f"ssh -p {c['ssh']} {destination}"
+
+
+def migrate_ssh(c):
+    section("Смена порта SSH", "SSH port migration")
+    s.migrate(c["ssh"])
+    lang = settings.LANG
+    print(tr(f"На подтверждение есть {settings.SSH_CONFIRM_MINUTES} минут. Оставьте первый сеанс открытым.\n"
+             "Если время истечёт, установщик попытается восстановить исходный порт.",
+             f"You have {settings.SSH_CONFIRM_MINUTES} minutes to confirm. Keep the first session open.\n"
+             "If the timer expires, the installer will attempt to restore the original port."))
+    print(tr("\n  1. Войдите через новый порт из второго терминала",
+             "\n  1. Connect on the new port from a second terminal"))
+    print(f"     {ssh_command(c)}")
+    print(tr("\n  2. Подтвердите смену порта в новом сеансе",
+             "\n  2. Confirm the port change in the new session"))
+    elevated = bool(os.environ.get("SUDO_USER") and os.environ["SUDO_USER"] != "root")
+    confirm_prefix = "sudo --preserve-env=SSH_CONNECTION " if elevated else ""
+    retry_prefix = "sudo " if elevated else ""
+    print(f"     {confirm_prefix}xray-manager confirm --lang {lang}")
+    print(tr("\n  3. После отката повторите попытку в сеансе на исходном порту",
+             "\n  3. After rollback, retry from a session on the original port"))
+    print(f"     {retry_prefix}xray-manager ssh --lang {lang}", flush=True)
 
 
 def install(c, original, external_f2b):
@@ -233,13 +255,9 @@ def install(c, original, external_f2b):
             raise
     section("Установка завершена", "Installation complete")
     print(tr("Сайт", "Website"), "https://" + c["domain"])
-    if c["ssh"] != 22:
-        section("SSH — подтвердите новый порт отдельно", "SSH — confirm the new port separately")
     logging.info("SSH")
-    s.migrate(c["ssh"])
     if c["ssh"] != 22:
-        print(tr("Команда для второго терминала", "Command for the second terminal"))
-        print("  " + ssh_command(c))
+        migrate_ssh(c)
     if sys.stdout.isatty():
         report(c, qr=False)
     section("Установщик завершил работу", "Installer finished")
@@ -351,7 +369,7 @@ def manage(c, cmd):
             return
         if s.SSH.exists() or s.SOCKET.exists() or s.ssh_ports() != s.saved_ports():
             raise ValueError("SSH")
-        s.migrate(c["ssh"])
+        migrate_ssh(c)
     elif cmd == "show":
         report(c)
     elif cmd == "status":
@@ -505,7 +523,8 @@ def main():
                     s.rescue()
             else:
                 if (s.HOME/"pending").exists() and args.command not in ("confirm","status","show"):
-                    raise ValueError("SSH: confirm / wait 5 min")
+                    raise ValueError(tr("Подтвердите новый порт из второго SSH-сеанса или дождитесь отката.",
+                                        "Confirm the new port from a second SSH session or wait for rollback."))
                 manage(json.loads(panel.STATE.read_text()), args.command)
             logging.info("done")
     except (Exception, KeyboardInterrupt) as e:

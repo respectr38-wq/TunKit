@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent
 DEFAULT = json.loads((ROOT / "config.example.json").read_text())
 PROFILES = ("universal", "podkop", "sing-box", "xray", "mixed")
 LANG = "ru"
+SSH_CONFIRM_MINUTES = 10
 
 
 def tr(ru, en):
@@ -144,9 +145,9 @@ def wizard(quick=False):
               tr("Проверьте IP или сеть CIDR, например 203.0.113.0/24.",
                  "Check the IP or CIDR network, e.g. 203.0.113.0/24."))
     print(tr("SSH — подключение к серверу через терминал. При смене порта оставьте первое окно открытым.\n"
-             "На проверку входа во втором окне будет 5 минут. Разрешите новый порт у хостера заранее.",
+             f"На проверку входа во втором окне будет {SSH_CONFIRM_MINUTES} минут. Разрешите новый порт у хостера заранее.",
              "SSH connects your terminal to the server. Keep this window open if changing the port.\n"
-             "Allow the new port at your provider first. You will have 5 minutes to confirm in another terminal."))
+             f"Allow the new port at your provider first. You will have {SSH_CONFIRM_MINUTES} minutes to confirm in another terminal."))
     ssh = pick(tr("Порт SSH", "SSH port"),
                tr("Выбрать свободный порт автоматически", "Pick a free port automatically"),
                tr("Указать свой порт", "Enter a port"),

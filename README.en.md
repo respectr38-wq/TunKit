@@ -45,14 +45,14 @@ sudo bash install.sh --lang en
 
 Press Enter for defaults. Blank credentials and paths are generated. Port 0 selects a random port. SSH 22 keeps the original port. The optional admin setting accepts an IP or CIDR. By default any address can reach the panel. Enable 2FA in 3x-ui after signing in.
 
-**Keep the original SSH session open and do not reboot.** Connect in a second window within five minutes. Replace PORT, USER and HOST.
+**Keep the original SSH session open and do not reboot.** Connect in a second window within ten minutes. Replace PORT, USER and HOST.
 
 ```bash
 ssh -p PORT USER@HOST
 sudo --preserve-env=SSH_CONNECTION xray-manager confirm
 ```
 
-As root run `xray-manager confirm`. On error or five minutes without confirmation, the installer attempts to restore the original ports. If locked out, allow the original port at the provider and run `sudo xray-manager rescue` in the VPS console. Retry with `sudo xray-manager ssh`. The timer does not survive reboots.
+As root run `xray-manager confirm`. On error or ten minutes without confirmation, the installer attempts to restore the original ports. If locked out, allow the original port at the provider and run `sudo xray-manager rescue` in the VPS console. Retry with `sudo xray-manager ssh`. The timer does not survive reboots.
 
 ## Versions and automation
 

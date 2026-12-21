@@ -320,7 +320,7 @@ class Project(unittest.TestCase):
             jail.assert_called_once_with([22,31122])
             apply.assert_called_once_with([22,31122])
             rescue.assert_called_once()
-            self.assertTrue(any("--on-active=5m" in c.args for c in run.call_args_list))
+            self.assertTrue(any("--on-active=10m" in c.args for c in run.call_args_list))
 
     @patch.object(s,"run")
     def test_no_confirmation(self, run):
