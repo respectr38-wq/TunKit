@@ -17,6 +17,7 @@ UNIT = Path("/etc/systemd/system/x-ui.service")
 SSH = Path("/etc/ssh/sshd_config.d/01-xad.conf")
 SOCKET = Path("/etc/systemd/system/ssh.socket.d/99-xad.conf")
 JAIL = Path("/etc/fail2ban/jail.d/xad.local")
+SSH_JAIL = Path("/etc/fail2ban/jail.d/zz-xad-ssh.local")
 HOOK = Path("/etc/letsencrypt/renewal-hooks/deploy/xad")
 WWW = Path("/var/www/xad")
 MANAGER = Path("/usr/local/bin/xray-manager")
@@ -138,7 +139,7 @@ def preflight(c, original, external_f2b):
     check_services()
     if active("fail2ban") != external_f2b:
         raise ValueError(tr("Состояние Fail2ban изменилось. Повторите запуск.", "Fail2ban state changed. Retry setup."))
-    for p in (UI, DB, APP, HOME, WWW, NG, SSH, SOCKET, JAIL, HOOK, UNIT, MANAGER):
+    for p in (UI, DB, APP, HOME, WWW, NG, SSH, SOCKET, JAIL, SSH_JAIL, HOOK, UNIT, MANAGER):
         if p.exists() or p.is_symlink():
             raise ValueError(f"{p} already exists / уже существует")
     if Path("/etc/nginx/nginx.conf").exists() and not Path("/var/lib/xad-packages").is_file():
@@ -192,8 +193,6 @@ def firewall(c, original, external_f2b=False):
     if ssh_ports() != original:
         raise ValueError(tr("Порты SSH изменились перед включением UFW", "SSH ports changed before enabling UFW"))
     allowed = set(original)
-    if c["ssh"] != 22:
-        allowed.add(c["ssh"])
     for port in allowed | {80, 443}:
         run("ufw", "allow", f"{port}/tcp")
     panel_rule(c)
@@ -207,6 +206,43 @@ def firewall(c, original, external_f2b=False):
     put(JAIL, f"[sshd]\nenabled = true\nbackend = systemd\nport = {ports}\nmaxretry = 5\nbantime = 600\n")
     run("systemctl", "enable", "fail2ban")
     run("systemctl", "restart", "fail2ban")
+
+
+def ssh_jail_running():
+    return bool(re.search(r"\bsshd\b", run("fail2ban-client", "status")))
+
+
+def set_ssh_jail(ports):
+    """Keep local policies intact. Override only sshd during a managed migration."""
+    snapshot = HOME/"sshd-jail-state"
+    if not snapshot.exists():
+        if SSH_JAIL.exists() or SSH_JAIL.is_symlink():
+            raise ValueError(str(SSH_JAIL))
+        put(snapshot, "active" if ssh_jail_running() else "inactive", 0o600)
+    if SSH_JAIL.exists() and not SSH_JAIL.read_text().startswith("# Xray AutoDeploy\n"):
+        raise ValueError(str(SSH_JAIL))
+    values = ",".join(map(str, ports))
+    put(SSH_JAIL, f"# Xray AutoDeploy\n[sshd]\nenabled = true\nport = {values}\n")
+    run("fail2ban-client", "-t")
+    run("fail2ban-client", "reload", "sshd")
+    run("fail2ban-client", "status", "sshd")
+    print(tr("Порты SSH в Fail2ban", "Fail2ban SSH ports"), values, flush=True)
+
+
+def restore_ssh_jail():
+    snapshot = HOME/"sshd-jail-state"
+    if not snapshot.exists():
+        return
+    if SSH_JAIL.exists():
+        if not SSH_JAIL.read_text().startswith("# Xray AutoDeploy\n"):
+            raise ValueError(str(SSH_JAIL))
+        SSH_JAIL.unlink()
+    run("fail2ban-client", "-t")
+    if snapshot.read_text() == "active":
+        run("fail2ban-client", "reload", "sshd")
+    elif ssh_jail_running():
+        run("fail2ban-client", "stop", "sshd")
+    snapshot.unlink()
 
 
 def ssh_apply(ports):
@@ -236,6 +272,11 @@ def rescue():
     if saved_ports() != [22]:
         return
     ssh_apply([])
+    target = HOME/"ssh-target"
+    if target.exists():
+        run("ufw", "--force", "delete", "allow", f"{int(target.read_text())}/tcp", check=False)
+        target.unlink()
+    restore_ssh_jail()
     (HOME/"pending").unlink(missing_ok=True)
 
 
@@ -248,6 +289,9 @@ def migrate(port):
              "Allow TCP at your provider. Keep this session open."), port, flush=True)
     (HOME/"pending").touch()
     try:
+        set_ssh_jail([22, port])
+        put(HOME/"ssh-target", str(port), 0o600)
+        run("ufw", "allow", f"{port}/tcp")
         run("systemd-run", "--collect", "--unit="+TIMER, "--on-active=5m", MANAGER, "rescue")
         ssh_apply([22, port])
     except BaseException:
@@ -270,6 +314,7 @@ def confirm(port):
         ssh_apply([port])
         if run("ss", "-Hltn", "sport = :22"):
             raise RuntimeError("SSH 22 still active")
+        set_ssh_jail([port])
         run("ufw", "--force", "delete", "allow", "22/tcp")
         (HOME/"pending").unlink()
     except BaseException:

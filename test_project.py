@@ -187,7 +187,9 @@ class Project(unittest.TestCase):
                 patch.object(s,"active",side_effect=[True,False]), \
                 patch.object(s,"run",return_value="") as run,patch.object(s,"ssh_apply") as apply:
             (s.HOME/"pending").touch()
-            s.confirm(12345)
+            with patch.object(s,"set_ssh_jail") as jail:
+                s.confirm(12345)
+                jail.assert_called_once_with([12345])
             apply.assert_called_once_with([12345])
             run.assert_any_call("ufw","--force","delete","allow","22/tcp")
             self.assertFalse((s.HOME/"pending").exists())
@@ -242,8 +244,9 @@ class Project(unittest.TestCase):
     @patch.object(s,"run")
     def test_ssh_rollback(self,run,apply,rescue,active):
         with tempfile.TemporaryDirectory() as tmp,patch.object(s,"HOME",Path(tmp)):
-            with self.assertRaises(RuntimeError):
+            with patch.object(s,"set_ssh_jail") as jail, self.assertRaises(RuntimeError):
                 s.migrate(31122)
+            jail.assert_called_once_with([22,31122])
             apply.assert_called_once_with([22,31122])
             rescue.assert_called_once()
             self.assertIn("--on-active=5m",run.call_args.args)

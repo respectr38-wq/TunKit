@@ -66,8 +66,8 @@ def start_menu(preview=False):
                 for issue in s.service_conflicts():
                     print("! " + issue)
                 if s.active("fail2ban"):
-                    print(tr("Fail2ban уже работает. Сохраним настройки и порты SSH.",
-                             "Fail2ban already runs. Keeping its settings and SSH ports."))
+                    print(tr("Fail2ban работает. При смене SSH обновим порты в правиле sshd.",
+                             "Fail2ban is running. SSH migration will update the sshd jail ports."))
             print(tr("Проверка локальных TCP-портов. Внешний файерволл проверяется у хостера.",
                      "Local TCP port check. Check the external firewall with your provider."))
             for port in (80, 443, 8443, 20530):
@@ -121,7 +121,7 @@ def confirm_plan(c, original=(22,)):
 
 
 def cleanup():
-    if s.SSH.exists() or s.SOCKET.exists():
+    if s.SSH.exists() or s.SOCKET.exists() or (s.HOME/"sshd-jail-state").exists():
         s.rescue()
     if s.UNIT.exists():
         s.run("systemctl", "disable", "--now", "x-ui")
@@ -367,12 +367,11 @@ def main():
                 s.check_services(verbose=True)
                 external_f2b = s.active("fail2ban")
                 original = s.ssh_ports()
-                keep = external_f2b or s.preserve_ssh(original)
+                keep = s.preserve_ssh(original)
                 if external_f2b:
-                    print(tr("Fail2ban уже работает. Не меняем его настройки и сохраняем порты SSH",
-                             "Fail2ban is already running. Keeping its settings and current SSH ports"),
-                          ", ".join(map(str, original)))
-                elif keep:
+                    print(tr("Fail2ban уже работает. При смене порта обновим правило sshd.",
+                             "Fail2ban is running. Changing the port will update the sshd jail."))
+                if keep:
                     print(tr("Обнаружена особая настройка SSH. Сохраняем текущие порты без изменения",
                              "Custom SSH configuration detected. Keeping existing ports unchanged"),
                           ", ".join(map(str, original)))
