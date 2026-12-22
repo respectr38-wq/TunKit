@@ -190,7 +190,10 @@ def ssh_command(c):
 
 def migrate_ssh(c):
     section("Смена порта SSH", "SSH port migration")
-    s.migrate(c["ssh"])
+    port = c["ssh"]
+    s.migrate(port)
+    print(tr(f"ВНИМАНИЕ! Открыт новый порт SSH {port}. Обязательно запишите его перед подтверждением.",
+             f"WARNING! The new SSH port {port} is open. Write it down before confirming."), flush=True)
     lang = settings.LANG
     print(tr(f"На подтверждение есть {settings.SSH_CONFIRM_MINUTES} минут. Оставьте первый сеанс открытым.\n"
              "Если время истечёт, установщик попытается восстановить исходный порт.",
@@ -394,7 +397,10 @@ def manage(c, cmd):
     if cmd == "access":
         access(c)
     elif cmd == "confirm":
-        s.confirm(c["ssh"])
+        port = c["ssh"]
+        s.confirm(port)
+        print(tr(f"Порт SSH изменён на {port}. Используйте этот порт при следующих входах.",
+                 f"SSH now uses port {port}. Use this port for future logins."))
     elif cmd == "ssh":
         if c["ssh"] == 22:
             print(tr("Смена SSH не запланирована", "No SSH migration scheduled"))
