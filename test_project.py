@@ -23,6 +23,18 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_hy2_https_waits_for_nginx_reload(self):
+        panel = {"domain": "vpn.example.org", "path": "panel123"}
+        with patch.object(hy2_setup, "run", side_effect=["404", "401"]) as probe, \
+                patch.object(hy2_setup.time, "monotonic", side_effect=[0, 0.25]), \
+                patch.object(hy2_setup.time, "sleep"):
+            hy2_setup.verify_https(panel)
+        self.assertEqual(probe.call_count, 2)
+        with patch.object(hy2_setup, "run", return_value="404"), \
+                patch.object(hy2_setup.time, "monotonic", side_effect=[0, 5]):
+            with self.assertRaisesRegex(RuntimeError, "404"):
+                hy2_setup.verify_https(panel)
+
     def test_manager_menu_keeps_command_numbers(self):
         for language in ("ru", "en"):
             with patch.object(settings, "LANG", language), \

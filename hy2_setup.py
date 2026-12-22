@@ -3,6 +3,7 @@ import json
 import shlex
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import hy2_install as h
@@ -68,10 +69,17 @@ def firewall(rules, added):
 
 def verify_https(panel):
     domain = panel["domain"]
-    result = run("curl", "--noproxy", "*", "-sS", "-m", "8", "-o", "/dev/null", "-w", "%{http_code}",
-                 "--resolve", f"{domain}:443:127.0.0.1", f"https://{domain}{public_base(panel)}")
-    if result != "401":
-        raise RuntimeError(f"HTTPS panel returned {result}, expected a login challenge")
+    probe = ("curl", "--noproxy", "*", "-sS", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}",
+             "--resolve", f"{domain}:443:127.0.0.1", f"https://{domain}{public_base(panel)}")
+    deadline = time.monotonic() + 4
+    while True:
+        result = run(*probe)
+        if result == "401":
+            return
+        # A reload can briefly leave requests with workers that lack the new location.
+        if result != "404" or time.monotonic() >= deadline:
+            raise RuntimeError(f"HTTPS panel returned {result}, expected a login challenge")
+        time.sleep(0.25)
 
 
 def preflight(a):
