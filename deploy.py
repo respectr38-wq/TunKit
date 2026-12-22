@@ -10,12 +10,17 @@ import time
 from pathlib import Path
 
 import panel
+import hy2_install
+import hy2_setup
 import settings
 import system_ops as s
 import versions
 from render import nginx
 from settings import ROOT, tr, ask, yes, normalize, wizard, section
 
+APP_FILES = ("install.sh", "versions.py", "settings.py", "render.py", "deploy.py", "system_ops.py",
+             "panel.py", "config.example.json", "hy2_install.py", "hy2_setup.py",
+             "hy2_panel.py", "hy2_dashboard.py", "hy2_options.py")
 
 def report(c, qr=True):
     section("Панель 3x-ui", "3x-ui panel")
@@ -52,20 +57,24 @@ def start_menu(preview=False):
         print(tr("Предпросмотр без установки", "Preview only. No installation."))
     elif installed:
         print(tr("Обнаружена установленная панель.", "An existing installation was found."))
-    print(tr("  1. Быстрая установка — нужен только домен. Порты SSH и панели выбираются автоматически.\n"
-             "  2. Пошаговая установка — выбрать версии, клиент, порты и настройки защиты.\n"
+    print(tr("  1. Xray — быстрая установка с автоматическим выбором портов.\n"
+             "  2. Xray — пошаговая настройка версий, клиента, портов и защиты.\n"
              "  3. Управление установленным сервером\n  4. Диагностика сервера\n"
-             "  5. Создать резервную копию\n  6. Восстановить из копии\n  7. Удалить установку\n  0. Выход",
-             "  1. Quick install — only a domain is needed. SSH and panel ports are chosen automatically.\n"
-             "  2. Guided install — choose versions, client, ports and security settings.\n"
+             "  5. Создать резервную копию\n  6. Восстановить из копии\n  7. Удалить Xray\n"
+             "  8. Установить Hysteria 2\n  9. Установить Xray и Hysteria 2\n  0. Выход",
+             "  1. Xray — quick install with automatic port selection.\n"
+             "  2. Xray — guided versions, client, ports and security settings.\n"
              "  3. Manage existing installation\n  4. Server diagnostics\n"
-             "  5. Create backup\n  6. Restore backup\n  7. Uninstall\n  0. Exit"))
+             "  5. Create backup\n  6. Restore backup\n  7. Uninstall Xray\n"
+             "  8. Install Hysteria 2\n  9. Install Xray and Hysteria 2\n  0. Exit"))
     if not installed:
         print(tr("Пункты 3 и 5–7 доступны после установки.", "Options 3 and 5–7 require an existing installation."))
     while True:
         n = ask("Введите номер", "Enter a number", "3" if installed else "1")
         if n == "0":
             return "exit"
+        if n in ("8", "9"):
+            return {"8": "hy2", "9": "both"}[n]
         if n in ("1", "2") and not installed:
             return "quick" if n == "1" else "guided"
         if n == "4" and not installed:
@@ -233,8 +242,7 @@ def install(c, original, external_f2b):
             shutil.copytree("/etc/ufw", s.HOME/"ufw-copy")
             (s.HOME/"ufw-copy").rename(s.HOME/"ufw")
             s.APP.mkdir()
-            for name in ("install.sh","versions.py","settings.py","render.py","deploy.py",
-                         "system_ops.py","panel.py","config.example.json"):
+            for name in APP_FILES:
                 shutil.copy2(ROOT/name, s.APP/name)
             shutil.copytree(ROOT/"site", s.APP/"site")
             s.put(s.MANAGER, '#!/bin/sh\nexec /bin/bash /opt/xray-autodeploy/install.sh "$@"\n', 0o755)
@@ -468,6 +476,9 @@ def main():
     parser.add_argument("command",nargs="?",default="menu" if ROOT == s.APP else "install")
     parser.add_argument("--lang",choices=["ru","en"])
     parser.add_argument("--config", type=Path)
+    parser.add_argument("--mode", choices=["xray", "hy2", "both"])
+    parser.add_argument("--hy2-port", type=int, default=443)
+    parser.add_argument("--hy2-path", default="")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--yes",action="store_true")
     args = parser.parse_args()
@@ -475,16 +486,23 @@ def main():
                                  else "en" if input("1 Русский • 2 English [1] > ") == "2" else "ru")
     try:
         if args.command == "install":
-            if not args.config:
-                mode = start_menu(args.dry_run)
-                if mode == "exit":
+            menu = "quick"
+            selected = args.mode or "xray"
+            if not args.config and not args.mode:
+                menu = start_menu(args.dry_run)
+                if menu == "exit":
                     return
-                if mode not in ("quick", "guided"):
-                    os.execv(s.MANAGER, [str(s.MANAGER), mode, "--lang", settings.LANG])
+                if menu in ("hy2", "both"):
+                    selected = menu
+                elif menu not in ("quick", "guided"):
+                    os.execv(s.MANAGER, [str(s.MANAGER), menu, "--lang", settings.LANG])
                     return
+            existing_xray = (not args.dry_run and s.MANAGER.is_file() and panel.STATE.is_file()
+                             and selected in ("xray", "both"))
             original = [22]
             external_f2b = False
-            if not args.dry_run and sys.platform == "linux" and os.geteuid() == 0:
+            if (selected != "hy2" and not existing_xray and not args.dry_run
+                    and sys.platform == "linux" and os.geteuid() == 0):
                 os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
                 s.check_services(verbose=True)
                 external_f2b = s.active("fail2ban")
@@ -493,20 +511,42 @@ def main():
                 if external_f2b:
                     print(tr("Fail2ban уже работает. При смене порта обновим правило sshd.",
                              "Fail2ban is running. Changing the port will update the sshd jail."))
+            data = None
             if args.config:
                 config_path = args.config
                 caller = os.environ.get("XAD_CALLER_DIRECTORY")
                 if caller and not config_path.is_absolute() and (Path(caller)/config_path).is_file():
                     config_path = Path(caller)/config_path
-                c = normalize(json.loads(config_path.read_text(encoding="utf-8-sig")))
+                data = json.loads(config_path.read_text(encoding="utf-8-sig"))
+            if existing_xray:
+                c = json.loads(panel.STATE.read_text())
+                if data and normalize(data)["domain"] != c["domain"]:
+                    raise ValueError("Existing Xray uses a different domain")
+            elif selected == "hy2":
+                c = normalize(data if data is not None else {"domain": ask("Домен", "Domain")})
             else:
-                c = normalize(wizard(quick=mode == "quick"))
-            summary(c, original)
+                c = normalize(data if data is not None else wizard(quick=menu != "guided"))
+            if selected != "hy2":
+                summary(c, None if existing_xray else original)
+            if selected == "both" and not c["vpn"]:
+                raise ValueError("Both mode requires an enabled Xray VPN")
+            if selected != "xray":
+                hy = hy2_setup.parameters(c["domain"], "standalone" if selected == "hy2" else "alongside-xray",
+                                          args.hy2_port, args.hy2_path)
+                if (hy2_install.CONFIG / "panel.json").is_file() and not args.dry_run:
+                    old_hy = json.loads((hy2_install.CONFIG / "panel.json").read_text())
+                    hy.path = old_hy.get("path") or hy.path
+                print(f"Hysteria 2 · UDP {hy.port} · https://{hy.domain}/{hy.path}/")
             if args.dry_run:
                 print(tr("Предпросмотр завершён. Установка не запускалась.", "Preview complete. No installation performed."))
                 return
-            if not args.yes and not confirm_plan(c, original):
-                return
+            if not args.yes:
+                if selected != "hy2" and not existing_xray:
+                    if not confirm_plan(c, original):
+                        return
+                elif not yes("Установить или проверить выбранные компоненты и принять условия Let's Encrypt?",
+                             "Install or verify the selected services and accept the Let's Encrypt terms?"):
+                    return
         elif args.dry_run:
             raise ValueError("--dry-run: install only")
         if sys.platform != "linux" or os.geteuid():
@@ -521,7 +561,21 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX if args.command == "rescue" else fcntl.LOCK_EX | fcntl.LOCK_NB)
             logging.info("start")
             if args.command == "install":
-                install(c, original, external_f2b)
+                if selected == "both" and not hy2_install.CONFIG.exists():
+                    hy2_setup.preflight(hy)
+                if selected != "hy2":
+                    if existing_xray:
+                        panel.health(c)
+                    else:
+                        install(c, original, external_f2b)
+                if selected != "xray":
+                    if hy2_install.CONFIG.exists():
+                        hy2_setup.upgrade(hy)
+                    else:
+                        hy2_setup.setup(hy)
+                    if existing_xray and ROOT != s.APP:
+                        for name in APP_FILES:
+                            shutil.copy2(ROOT / name, s.APP / name)
             elif args.command == "rescue":
                 if (s.HOME/"pending").exists():
                     s.rescue()

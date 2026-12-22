@@ -7,7 +7,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-REPOS = {"panel": "MHSanaei/3x-ui", "core": "XTLS/Xray-core"}
+REPOS = {"panel": "MHSanaei/3x-ui", "core": "XTLS/Xray-core",
+         "hy2": "HyNetworks/hysteria"}
 
 
 def tag(value):
@@ -116,7 +117,8 @@ def choose(component, tr):
 
 
 def download(component, version, name, directory):
-    release = api(component, "/latest" if version == "latest" else "/tags/" + tag(version))
+    prefix = "app/" if component == "hy2" else ""
+    release = api(component, "/latest" if version == "latest" else "/tags/" + prefix + tag(version))
     asset = next((a for a in release["assets"] if a["name"] == name), None)
     if not asset or not (asset.get("digest") or "").startswith("sha256:"):
         raise ValueError(f"{name}: no verified asset / нет файла с SHA-256")
@@ -125,7 +127,7 @@ def download(component, version, name, directory):
         shutil.copyfileobj(r, out)
     if "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() != asset["digest"]:
         raise ValueError("SHA-256 mismatch / Ошибка SHA-256")
-    return path, tag(release["tag_name"])
+    return path, tag(release["tag_name"].removeprefix(prefix))
 
 
 def stage(c, arch, directory, current=None):

@@ -32,6 +32,7 @@ def nginx(c, tls=True):
     {cert}
     root /var/www/xad;
     error_page 404 /404.html;
+    include /etc/nginx/tunkit-hy2/*.locations;
     location /api/ {{ default_type application/json; try_files $uri.json =404; }}
     location ~ ^/(docs|quickstart|weather|forecast|locations|status|changelog)$ {{ try_files /index.html =404; }}
     location / {{ try_files $uri $uri/ =404; }}
