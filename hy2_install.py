@@ -8,6 +8,7 @@ import shlex
 import shutil
 import socket
 import ssl
+import stat
 import tempfile
 import time
 from pathlib import Path, PurePosixPath
@@ -186,6 +187,9 @@ def preflight(a, check_certificate=True):
         with socket.socket(socket.AF_INET6 if address == "::" else socket.AF_INET, kind) as sock:
             if address == "::":
                 sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            if kind == socket.SOCK_STREAM:
+                # The actual panel and traffic API can reopen a recently closed TCP listener.
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 sock.bind((address, number))
             except OSError as error:
@@ -226,14 +230,20 @@ def wait_ready(settings, timeout=15):
 
 
 def apply_configuration():
-    pending = PANEL_STATE / "apply.json"
-    with os.fdopen(os.open(pending, os.O_RDONLY | os.O_NOFOLLOW)) as source:
-        request = json.loads(source.read(4096))
+    def read_request(path):
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd) as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
+                raise ValueError(f"{path.name}: expected a small JSON file")
+            return json.loads(source.read(4096))
+
+    request = read_request(PANEL_STATE / "apply.json")
     if not re.fullmatch(r"[a-f0-9]{32}", request.get("id", "")):
         raise ValueError("Invalid request ID")
     config_path = CONFIG / "server.json"
     receipt = PANEL_STATE / "applied.json"
-    previous = json.loads(receipt.read_text()) if receipt.is_file() else {}
+    previous = read_request(receipt) if receipt.is_file() else {}
     if previous.get("id") == request["id"]:
         return
     original = config_path.read_text()

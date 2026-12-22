@@ -17,6 +17,7 @@ Requires Bash, curl and CA certificates. No GitHub login is needed. The bootstra
 - **1 or Enter** — quick install. Enter your domain. The wizard selects the bundled core, universal profile and random SSH and panel ports.
 - **2** — guided install. To select panel and core separately, enter your domain and choose **3** at the version prompt. Continue through client, panel, SSH, ping and VPN limits.
 - **4** checks local ports before installation. **0** exits.
+- **8** installs Hysteria 2 with its HTTPS panel. **9** installs Xray and Hysteria 2 together.
 - After installation you can manage services (3), run diagnostics (4), back up (5), restore (6) or uninstall (7).
 
 Review the summary and allow the listed ports at your provider. Press **1** to start installation. Enter cancels. If an older wizard is already open, restart it before starting the installation.
@@ -28,6 +29,12 @@ Install 3x-ui, Xray-core, VLESS REALITY Vision, Nginx, Certbot, UFW and Fail2ban
 With an existing UFW configuration, setup preserves its enabled state, policies, ping settings and existing rules. It adds allowances for the website, panel and new SSH port. Rollback and uninstall remove only rules created by setup. Existing rules for the old SSH port remain, although SSH stops listening there after confirmation. Earlier deny rules can take precedence over the new allowances.
 
 During verification the wizard adds the new port alongside the original ports in UFW and in the Fail2ban `sshd` jail via `/etc/fail2ban/jail.d/zz-xad-ssh.local`. Confirmation removes only the port being replaced. Rollback and uninstall restore the initial configuration.
+
+## Hysteria 2
+
+Select **8** for Hysteria 2 alone or **9** for both VPNs. The JSON entry point accepts `--mode xray`, `--mode hy2` and `--mode both`. On a standalone installation Nginx serves the domain's HTTPS panel directly and Certbot uses TCP 80. Combined installations use the existing TunKit HTTPS site. Both use UDP 443 for Hysteria 2 by default, configurable with `--hy2-port`.
+
+The Hysteria 2 panel gets an independent random URL path. Retrieve the URL and admin credentials with `sudo python3 /opt/tunkit-hy2/hy2_install.py show`. The dashboard includes connection links, QR codes, client access controls and server tuning. Applying server settings restarts Hysteria 2 and restores the previous configuration if startup fails.
 
 ## Setup
 

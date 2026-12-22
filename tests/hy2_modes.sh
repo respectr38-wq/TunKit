@@ -45,7 +45,7 @@ restore() {
     fi
     systemctl start nginx x-ui tunkit-hy2-panel.service tunkit-hy2.service tunkit-hy2-apply.path
     systemctl enable tunkit-hy2-panel.service tunkit-hy2.service tunkit-hy2-apply.path
-    systemctl stop tunkit-modes-restore.timer || true
+    systemctl stop "tunkit-modes-restore-${backup##*.}.timer" || true
     touch "$backup/restored"
 }
 
@@ -71,7 +71,7 @@ echo '=== Xray + Hysteria 2 ==='
 bash install.sh --lang ru --mode both --config "$backup/verify.json" --yes
 python3 tests/hy2_vps.py both --settings
 
-systemd-run --unit=tunkit-modes-restore --on-active=7min /bin/bash "$script" restore "$backup"
+systemd-run --unit="tunkit-modes-restore-${backup##*.}" --on-active=7min /bin/bash "$script" restore "$backup"
 trap 'restore "$backup"' EXIT
 
 echo '=== Xray ==='
