@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 from urllib.request import ProxyHandler, Request, build_opener
 
-from hy2_dashboard import CSS, JS, dashboard, settings_page
+from hy2_dashboard import CSS, JS, client_uri, dashboard, settings_page
 from hy2_options import DEFAULT, from_form
 
 USER = re.compile(r"[A-Za-z0-9_-]{1,32}")
@@ -22,10 +22,6 @@ PUBLIC_BASE = "/hysteria/"
 def public_base(settings):
     path = settings.get("path")
     return f"/{path}/" if path else PUBLIC_BASE
-
-
-def client_uri(settings, name, client):
-    return f"hysteria2://{name}:{client['password']}@{settings['domain']}:{settings['port']}#{name}"
 
 
 def stats(settings, endpoint, data=None):

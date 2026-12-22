@@ -118,6 +118,7 @@ def summary(c, original=None):
     if c["vpn"]:
         print()
         print("VPN", c["profile"], " / VLESS + REALITY + TCP + Vision")
+        print(tr("Имя подключения", "Connection name"), c["client"])
         print(tr("Трафик", "Traffic"), f"{c['gb']} GiB" if c["gb"] else tr("без лимита", "unlimited"))
         print(tr("Срок в днях", "Days"), c["days"] or tr("без ограничения", "unlimited"))
         print(tr("Совместимость клиента не проверена.", "Client compatibility is unverified."))
@@ -523,7 +524,10 @@ def main():
                 if data and normalize(data)["domain"] != c["domain"]:
                     raise ValueError("Existing Xray uses a different domain")
             elif selected == "hy2":
-                c = normalize(data if data is not None else {"domain": ask("Домен", "Domain")})
+                if data is None:
+                    data = {}
+                    settings.website_domain(data)
+                c = normalize(data)
             else:
                 c = normalize(data if data is not None else wizard(quick=menu != "guided"))
             if selected != "hy2":
@@ -537,6 +541,7 @@ def main():
                     old_hy = json.loads((hy2_install.CONFIG / "panel.json").read_text())
                     hy.path = old_hy.get("path") or hy.path
                 print(f"Hysteria 2 · UDP {hy.port} · https://{hy.domain}/{hy.path}/")
+                print(f"TLS SNI · {hy.domain}")
             if args.dry_run:
                 print(tr("Предпросмотр завершён. Установка не запускалась.", "Preview complete. No installation performed."))
                 return

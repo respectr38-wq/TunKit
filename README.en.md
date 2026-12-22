@@ -14,7 +14,7 @@ Requires Bash, curl and CA certificates. No GitHub login is needed. The bootstra
 
 ### Main menu
 
-- **1 or Enter** — quick install. Enter your domain. The wizard selects the bundled core, universal profile and random SSH and panel ports.
+- **1 or Enter** — quick install. Enter your domain. The wizard selects the bundled core, universal profile and random SSH and panel ports. The first connection is named `tunkit`.
 - **2** — guided install. To select panel and core separately, enter your domain and choose **3** at the version prompt. Continue through client, panel, SSH, ping and VPN limits.
 - **4** checks local ports before installation. **0** exits.
 - **8** installs Hysteria 2 with its HTTPS panel. **9** installs Xray and Hysteria 2 together.
@@ -32,7 +32,7 @@ During verification the wizard adds the new port alongside the original ports in
 
 ## Hysteria 2
 
-Select **8** for Hysteria 2 alone or **9** for both VPNs. The JSON entry point accepts `--mode xray`, `--mode hy2` and `--mode both`. On a standalone installation Nginx serves the domain's HTTPS panel directly and Certbot uses TCP 80. Combined installations use the existing TunKit HTTPS site. Both use UDP 443 for Hysteria 2 by default, configurable with `--hy2-port`.
+Select **8** for Hysteria 2 alone or **9** for both VPNs. The JSON entry point accepts `--mode xray`, `--mode hy2` and `--mode both`. On a standalone installation Nginx serves the domain's HTTPS panel directly and Certbot uses TCP 80. Combined installations use the existing TunKit HTTPS site. The domain entered in setup supplies the certificate name, connection host and TLS SNI in links and QR codes. Both modes use UDP 443 for Hysteria 2 by default, configurable with `--hy2-port`. [Server setup](https://hy2.app/docs/getting-started/Server/) · [URI format](https://hy2.app/docs/developers/URI-Scheme/)
 
 The Hysteria 2 panel gets an independent random URL path. Retrieve the URL and admin credentials with `sudo python3 /opt/tunkit-hy2/hy2_install.py show`. The dashboard includes connection links, QR codes, client access controls and server tuning. Applying server settings restarts Hysteria 2 and restores the previous configuration if startup fails.
 

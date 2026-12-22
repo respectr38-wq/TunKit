@@ -15,6 +15,7 @@ WEBROOT = Path("/var/www/tunkit-hy2")
 
 
 def parameters(domain, mode, udp_port, path):
+    domain = h.domain_name(domain)
     cert = h.CERTBOT / domain
     a = argparse.Namespace(domain=domain, mode=mode, port=udp_port, path=path, panel_port=18083,
                            stats_port=18084, version="latest", cert=cert / "fullchain.pem",
@@ -78,7 +79,6 @@ def preflight(a):
     if a.mode == "standalone":
         if h.XRAY_NGINX.exists() or SITE.exists() or run("ss", "-Hltn", "sport = :443"):
             raise RuntimeError("Standalone HTTPS requires TCP 443 free and no TunKit Xray site")
-        check_dns(a.domain)
 
 
 def setup(a):
@@ -88,6 +88,7 @@ def setup(a):
         run("apt-get", "-o", "DPkg::Lock::Timeout=120", "install", "-y",
             "nginx", "certbot", "qrencode", "openssl", "ca-certificates", "curl", "iproute2")
     preflight(a)
+    check_dns(a.domain)
     added = []
     try:
         firewall([*(["80/tcp", "443/tcp"] if standalone else []), f"{a.port}/udp"], added)

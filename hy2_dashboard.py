@@ -1,4 +1,5 @@
 import html
+from urllib.parse import quote, urlencode
 
 from hy2_options import FIELDS
 
@@ -112,6 +113,12 @@ def byte_size(amount):
         amount /= 1024
 
 
+def client_uri(settings, name, client):
+    domain = settings["domain"]
+    auth = quote(f"{name}:{client['password']}", safe=":")
+    return f"hysteria2://{auth}@{domain}:{settings['port']}/?{urlencode({'sni': domain})}#{quote(name)}"
+
+
 def dashboard(settings, clients, online, traffic, available, csrf, base, notice):
     records = []
     devices = incoming = outgoing = 0
@@ -137,9 +144,7 @@ def dashboard(settings, clients, online, traffic, available, csrf, base, notice)
             f'aria-label="{label} · {name}">{label}</button></form>'
             for action, label, confirm in actions
         )
-        link = html.escape(
-            f"hysteria2://{name}:{client['password']}@{settings['domain']}:{settings['port']}#{name}"
-        )
+        link = html.escape(client_uri(settings, name, client))
         connection = (f'<div class="link"><input aria-label="Ссылка для {name}" readonly value="{link}">'
                       f'<button type="button" aria-label="Копировать ссылку для {name}" data-copy>Копировать</button></div>'
                       f'<details class="qr"><summary>QR</summary><img src="{base}qr/{name}" loading="lazy" alt="QR подключения для {name}"></details>'

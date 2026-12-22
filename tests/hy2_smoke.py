@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from urllib.request import Request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -171,16 +171,21 @@ def exercise(root, args, cert, key, with_xray):
         rotated = request(public + "rotate", headers, form)
         link = re.search(r'value="(hysteria2://[^"]+)"', rotated)[1]
         assert link != old_link and not accepted(old_link)
+        uri = urlsplit(link)
+        assert uri.hostname == panel["domain"] and uri.port == port
+        assert parse_qs(uri.query) == {"sni": [panel["domain"]]}
+        auth = uri.netloc.split("@")[0]
+        # Connect locally while using the configured DNS name from the actual profile for TLS.
+        local_uri = uri._replace(netloc=f"{auth}@{address}:{port}")
         client_port = vacant()
         udp_port = vacant(socket.SOCK_DGRAM)
         client = {
-            "server": f"{address}:{port}", "auth": urlsplit(link).netloc.split("@")[0],
-            "tls": {"sni": panel["domain"], "ca": str(cert)},
+            "server": urlunsplit(local_uri), "tls": {"ca": str(cert)},
             "socks5": {"listen": f"{address}:{client_port}"},
             "udpForwarding": [{"listen": f"{address}:{udp_port}", "remote": f"{address}:{echo}"}],
         }
         proxy = ["--noproxy", "", "--socks5-hostname", f"{address}:{client_port}"]
-        wrong_name = {**client, "tls": {**client["tls"], "sni": "other.test"}}
+        wrong_name = {**client, "server": urlunsplit(local_uri._replace(query="sni=other.test"))}
         assert invoke(stack, root, "wrong-sni", [args.hysteria, "client"], wrong_name).wait(5) != 0
         invoke(stack, root, "client", [args.hysteria, "client"], client)
         deadline = time.monotonic() + 10

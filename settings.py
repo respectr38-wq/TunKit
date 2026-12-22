@@ -69,16 +69,21 @@ def domain(c, key):
              "Enter your domain name without spaces, port or slashes."))
 
 
-def wizard(quick=False):
-    c = DEFAULT.copy()
-    c["profile"] = "universal"
+def website_domain(c):
     section("Шаг 1. Домен сайта и VPN", "Step 1. Website and VPN domain")
     print(tr("В DNS своего домена создайте запись A. Например, для api.example.org укажите имя api\n"
              "и публичный IPv4 вашего VPS. Отключите проксирование. AAAA нужна только при рабочем IPv6.",
              "Create an A record in your DNS dashboard. For api.example.org use the name api\n"
              "and your VPS public IPv4. Disable proxying. Only use AAAA with working IPv6."))
     domain(c, "domain")
+
+
+def wizard(quick=False):
+    c = DEFAULT.copy()
+    c["profile"] = "universal"
+    website_domain(c)
     if quick:
+        c["client"] = "tunkit"
         return c
     section("Шаг 2. Версии программ и тип клиента", "Step 2. Software versions and client type")
     mode = versions.menu(tr, tr("Как установить панель 3x-ui и ядро Xray?", "How should we install 3x-ui and Xray?"), [

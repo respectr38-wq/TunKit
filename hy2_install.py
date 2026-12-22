@@ -70,12 +70,17 @@ def parse():
     return parser.parse_args()
 
 
-def validate(a):
-    a.domain = a.domain.strip().lower().rstrip(".")
-    labels = a.domain.split(".")
-    if (len(labels) < 2 or len(a.domain) > 253 or not re.search("[a-z]", labels[-1])
+def domain_name(value):
+    domain = value.strip().lower().rstrip(".")
+    labels = domain.split(".")
+    if (len(labels) < 2 or len(domain) > 253 or not re.search("[a-z]", labels[-1])
             or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x) for x in labels)):
         raise ValueError("Provide a DNS name in ASCII (Punycode for IDNs)")
+    return domain
+
+
+def validate(a):
+    a.domain = domain_name(a.domain)
     if a.panel_port < 1024 or a.stats_port < 1024 or a.panel_port == a.stats_port:
         raise ValueError("Select distinct TCP panel/metrics ports above 1023")
     if bool(a.cert) != bool(a.key) or bool(a.cert) == bool(a.acme_email):
@@ -364,7 +369,10 @@ def install_files(a, panel, binary):
         if (a.cert and a.cert.parent == a.key.parent and a.cert.parent.parent == CERTBOT
                 and a.cert.name == "fullchain.pem" and a.key.name == "privkey.pem"):
             put(HOOK, '#!/bin/sh\n[ "$RENEWED_LINEAGE" = ' + shlex.quote(str(a.cert.parent))
-                + f" ] || exit 0\nexec systemctl try-restart {CORE}\n", 0o755)
+                + f" ] || exit 0\n"
+                + f"if [ -f {STANDALONE_SITE} ]; then\n"
+                + "    nginx -t && systemctl reload nginx || exit 1\nfi\n"
+                + f"exec systemctl try-restart {CORE}\n", 0o755)
             written.append(HOOK)
         run("systemd-analyze", "verify", *(UNIT_DIR / name for name in units_written))
         run("systemctl", "daemon-reload")

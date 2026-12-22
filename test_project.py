@@ -6,8 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from contextlib import closing, redirect_stdout
+from urllib.parse import parse_qs, urlsplit
 
 import deploy
+import hy2_setup
+from hy2_dashboard import client_uri
 import panel
 import render
 import settings
@@ -205,6 +208,26 @@ class Project(unittest.TestCase):
             with patch("builtins.input", side_effect=["api.example.org", *answers] + [""] * 11), redirect_stdout(io.StringIO()):
                 c = settings.wizard()
             self.assertEqual((c["panel"], c["core"], c["profile"]), ("latest", "bundled", "universal"))
+
+    def test_quick_install_connection_name(self):
+        with patch("builtins.input", return_value="vpn.example.org"), redirect_stdout(io.StringIO()):
+            c = settings.normalize(settings.wizard(quick=True))
+        inbound, link = render.inbound(c, "fixture-private", "fixture-public")
+        self.assertEqual(json.loads(inbound["settings"])["clients"][0]["email"], "tunkit")
+        self.assertEqual(urlsplit(link).fragment, "tunkit")
+
+    def test_hy2_uses_supplied_domain_for_tls_and_links(self):
+        for mode in ("standalone", "alongside-xray"):
+            with self.subTest(mode=mode):
+                a = hy2_setup.parameters(" H3.Vpn.Example.ORG. ", mode, 8443, "")
+                self.assertEqual(a.domain, "h3.vpn.example.org")
+                self.assertEqual(a.cert.as_posix(), "/etc/letsencrypt/live/h3.vpn.example.org/fullchain.pem")
+                self.assertEqual(a.key.as_posix(), "/etc/letsencrypt/live/h3.vpn.example.org/privkey.pem")
+                url = urlsplit(client_uri({"domain": a.domain, "port": a.port},
+                                          "phone", {"password": "a@b?c"}))
+                self.assertEqual((url.hostname, url.port, url.password),
+                                 ("h3.vpn.example.org", 8443, "a%40b%3Fc"))
+                self.assertEqual(parse_qs(url.query), {"sni": ["h3.vpn.example.org"]})
 
     def test_release_menus(self):
         rows = [dict(tag_name=t, draft=False, prerelease=i==0, published_at="2026-01-01")
