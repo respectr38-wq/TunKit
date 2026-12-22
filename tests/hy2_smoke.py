@@ -138,6 +138,8 @@ def exercise(root, args, cert, key, with_xray):
         form = urlencode({"csrf": csrf, "name": "smoke"}).encode()
         page = request(base + "/add", headers, form)
         assert "Служба отвечает" in page
+        assert 'id="client-filters"' in page and 'data-state="offline"' in page
+        assert 'aria-label="Ссылка и QR для smoke"' in page
         old_link = re.search(r'value="(hysteria2://[^"]+)"', page)[1]
         public = base + "/" + panel["path"] + "/"
         request(public, expected=401)
@@ -160,7 +162,9 @@ def exercise(root, args, cert, key, with_xray):
                 assert qr.headers["Content-Type"] == "image/png"
                 assert qr.read(8) == b"\x89PNG\r\n\x1a\n"
         request(public + "auth/fixture-auth", data=b'{"auth":"smoke"}', expected=404)
-        assert "Доступ приостановлен" in request(public + "pause", headers, form)
+        paused = request(public + "pause", headers, form)
+        assert "Доступ приостановлен" in paused and 'data-state="paused"' in paused
+        assert 'aria-label="Ссылка и QR для smoke"' not in paused
         auth_endpoint = base + "/auth/fixture-auth"
         def accepted(link):
             creds = urlsplit(link).netloc.split("@")[0]
