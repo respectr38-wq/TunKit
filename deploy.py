@@ -262,6 +262,9 @@ def install(c, original, external_f2b):
             logging.warning("install rollback")
             cleanup()
             raise
+
+
+def finish_install(c):
     section("Установка завершена", "Installation complete")
     print(tr("Сайт", "Website"), "https://" + c["domain"])
     logging.info("SSH")
@@ -275,6 +278,26 @@ def install(c, original, external_f2b):
     if c["ssh"] != 22:
         print(tr("Подтвердите новый порт из второго SSH-сеанса. Таймер отката продолжает работать.",
                  "Confirm the new port from a second SSH session. The rollback timer is still running."), flush=True)
+
+
+def install_components(c, original, external_f2b, selected, existing_xray, hy):
+    if selected == "both" and not hy2_install.CONFIG.exists():
+        hy2_setup.preflight(hy)
+    if selected != "hy2":
+        if existing_xray:
+            panel.health(c)
+        else:
+            install(c, original, external_f2b)
+    if selected != "xray":
+        if hy2_install.CONFIG.exists():
+            hy2_setup.upgrade(hy)
+        else:
+            hy2_setup.setup(hy)
+        if existing_xray and ROOT != s.APP:
+            for name in APP_FILES:
+                shutil.copy2(ROOT / name, s.APP / name)
+    if selected != "hy2" and not existing_xray:
+        finish_install(c)
 
 
 def access(c):
@@ -513,6 +536,7 @@ def main():
                     print(tr("Fail2ban уже работает. При смене порта обновим правило sshd.",
                              "Fail2ban is running. Changing the port will update the sshd jail."))
             data = None
+            hy = None
             if args.config:
                 config_path = args.config
                 caller = os.environ.get("XAD_CALLER_DIRECTORY")
@@ -566,21 +590,7 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX if args.command == "rescue" else fcntl.LOCK_EX | fcntl.LOCK_NB)
             logging.info("start")
             if args.command == "install":
-                if selected == "both" and not hy2_install.CONFIG.exists():
-                    hy2_setup.preflight(hy)
-                if selected != "hy2":
-                    if existing_xray:
-                        panel.health(c)
-                    else:
-                        install(c, original, external_f2b)
-                if selected != "xray":
-                    if hy2_install.CONFIG.exists():
-                        hy2_setup.upgrade(hy)
-                    else:
-                        hy2_setup.setup(hy)
-                    if existing_xray and ROOT != s.APP:
-                        for name in APP_FILES:
-                            shutil.copy2(ROOT / name, s.APP / name)
+                install_components(c, original, external_f2b, selected, existing_xray, hy)
             elif args.command == "rescue":
                 if (s.HOME/"pending").exists():
                     s.rescue()

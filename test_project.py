@@ -4,7 +4,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 from contextlib import closing, redirect_stdout
 from urllib.parse import parse_qs, urlsplit
 
@@ -23,6 +23,30 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_combined_install_migrates_ssh_only_after_hysteria_is_ready(self):
+        c = config(ssh=49217)
+        hy = object()
+        for error in (None, RuntimeError("Hysteria HTTPS failed")):
+            with self.subTest(error=error):
+                steps = Mock()
+                steps.hysteria.side_effect = error
+                with patch.object(hy2_setup, "preflight", steps.preflight), \
+                        patch.object(deploy.hy2_install, "CONFIG", steps.config), \
+                        patch.object(deploy, "install", steps.xray), \
+                        patch.object(hy2_setup, "setup", steps.hysteria), \
+                        patch.object(deploy, "migrate_ssh", steps.ssh), redirect_stdout(io.StringIO()):
+                    steps.config.exists.return_value = False
+                    if error:
+                        with self.assertRaisesRegex(RuntimeError, "Hysteria HTTPS failed"):
+                            deploy.install_components(c, [22], False, "both", False, hy)
+                    else:
+                        deploy.install_components(c, [22], False, "both", False, hy)
+                expected = [call.config.exists(), call.preflight(hy), call.xray(c, [22], False),
+                            call.config.exists(), call.hysteria(hy)]
+                if not error:
+                    expected.append(call.ssh(c))
+                self.assertEqual(steps.mock_calls, expected)
+
     def test_hy2_https_waits_for_nginx_reload(self):
         panel = {"domain": "vpn.example.org", "path": "panel123"}
         with patch.object(hy2_setup, "run", side_effect=["404", "401"]) as probe, \
