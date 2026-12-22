@@ -64,7 +64,7 @@ def parse():
     setup.add_argument("--acme-email", help="Enable Let's Encrypt HTTP-01 on a standalone server")
     setup.add_argument("--dry-run", action="store_true")
     commands.add_parser("status")
-    commands.add_parser("show", help="Display the local panel URL and password")
+    commands.add_parser("show", help="Display the panel URL, username and password")
     commands.add_parser("publish", help="Expose the panel over HTTPS on the existing TunKit domain")
     commands.add_parser("apply", help=argparse.SUPPRESS)
     return parser.parse_args()
@@ -330,9 +330,11 @@ def install(a):
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
     if not arch:
         raise ValueError("Supported architectures are amd64 and arm64")
-    panel = {"domain": a.domain, "port": a.port, "panel_port": a.panel_port,
+    username = random_text(12) if a.mode == "alongside-xray" else "admin"
+    panel = {"domain": a.domain, "port": a.port, "panel_port": a.panel_port, "username": username,
              "stats_port": a.stats_port, "password": token_urlsafe(24),
-             "auth_secret": token_urlsafe(32), "stats_secret": token_urlsafe(32), "path": a.path}
+             "auth_secret": token_urlsafe(32), "stats_secret": token_urlsafe(32), "path": a.path,
+             "initial_client": "tunkit"}
     with tempfile.TemporaryDirectory() as stage:
         binary, release = download("hy2", a.version, f"hysteria-linux-{arch}", Path(stage))
         binary.chmod(0o755)
@@ -417,7 +419,7 @@ def main():
     elif a.action == "publish":
         publish(settings)
     else:
-        print(f"{panel_url(settings)}\nadmin\n{settings['password']}")
+        print(f"{panel_url(settings)}\n{settings.get('username', 'admin')}\n{settings['password']}")
 
 
 if __name__ == "__main__":

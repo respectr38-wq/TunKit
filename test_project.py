@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import tarfile
@@ -9,7 +10,9 @@ from contextlib import closing, redirect_stdout
 from urllib.parse import parse_qs, urlsplit
 
 import deploy
+import hy2_install
 import hy2_setup
+from hy2_panel import Handler, Panel
 from hy2_dashboard import client_uri
 import panel
 import render
@@ -23,6 +26,58 @@ def config(**kw):
 
 
 class Project(unittest.TestCase):
+    def test_combined_hysteria_install_generates_admin_username(self):
+        for mode, username in (("alongside-xray", "RandomUser42"), ("standalone", "admin")):
+            with self.subTest(mode=mode):
+                args = hy2_setup.parameters("vpn.example.org", mode, 443, "")
+                with patch.object(hy2_install, "preflight"), \
+                        patch.object(hy2_install.platform, "machine", return_value="x86_64"), \
+                        patch.object(hy2_install, "random_text", return_value="RandomUser42") as generate, \
+                        patch.object(hy2_install, "download", return_value=(Mock(), "test-release")), \
+                        patch.object(hy2_install, "run"), \
+                        patch.object(hy2_install, "install_files") as write, redirect_stdout(io.StringIO()):
+                    panel_config = hy2_install.install(args)
+                self.assertEqual(write.call_args.args[1]["username"], username)
+                self.assertEqual(write.call_args.args[1]["initial_client"], "tunkit")
+                self.assertEqual(panel_config["username"], username)
+                if mode == "alongside-xray":
+                    generate.assert_called_once_with(12)
+                else:
+                    generate.assert_not_called()
+
+    def test_hysteria_panel_accepts_generated_and_legacy_admin_usernames(self):
+        for config, login, accepted in (
+            ({"username": "RandomUser42"}, "RandomUser42", True),
+            ({"username": "RandomUser42"}, "admin", False),
+            ({}, "admin", True),
+        ):
+            with self.subTest(config=config, login=login):
+                handler = Mock()
+                handler.local_host.return_value = True
+                handler.server.settings = dict(config, password="fixture")
+                handler.headers = {
+                    "Authorization": "Basic " + base64.b64encode(f"{login}:fixture".encode()).decode(),
+                }
+                self.assertEqual(Handler.admin(handler), accepted)
+                if not accepted:
+                    self.assertEqual(handler.reply.call_args.kwargs["status"], 401)
+
+    def test_hysteria_seeds_tunkit_only_when_the_client_database_is_missing(self):
+        fixture = {"initial_client": "tunkit", "panel_port": 0, "domain": "vpn.example.org", "port": 443}
+        with tempfile.TemporaryDirectory() as state:
+            path = Path(state)
+            with Panel(fixture, path) as dashboard:
+                self.assertEqual(set(dashboard.users), {"tunkit"})
+                client = dashboard.users["tunkit"]
+                profile = urlsplit(client_uri(fixture, "tunkit", client))
+                self.assertEqual((profile.username, profile.password), ("tunkit", client["password"]))
+                self.assertEqual(parse_qs(profile.query), {"sni": ["vpn.example.org"]})
+            with Panel(fixture, path) as dashboard:
+                self.assertEqual(dashboard.users, {"tunkit": client})
+                dashboard.save({})
+            with Panel(fixture, path) as dashboard:
+                self.assertEqual(dashboard.users, {})
+
     def test_combined_install_migrates_ssh_only_after_hysteria_is_ready(self):
         c = config(ssh=49217)
         hy = object()

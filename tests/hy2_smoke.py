@@ -115,6 +115,8 @@ def exercise(root, args, cert, key, with_xray):
         panel = {"domain": "hy2.test", "port": port, "panel_port": 0, "stats_port": vacant(),
                  "password": "test-admin-only", "auth_secret": "fixture-auth",
                  "stats_secret": "fixture-stats", "path": "Q2e7tV3JSMoke"}
+        if with_xray:
+            panel["username"] = "ExampleAdmin"
         dashboard = Panel(panel, root)
         panel["panel_port"] = background(stack, dashboard)
         settings = SimpleNamespace(domain=panel["domain"], port=port, panel_port=panel["panel_port"],
@@ -130,7 +132,11 @@ def exercise(root, args, cert, key, with_xray):
         request(base + "/", expected=401)
         request(base + "/", {"Host": "other.test"}, expected=403)
         request(f"http://{address}:{panel['stats_port']}/online", expected=401)
-        basic = base64.b64encode(b"admin:test-admin-only").decode()
+        if with_xray:
+            old_basic = base64.b64encode(b"admin:test-admin-only").decode()
+            request(base + "/", {"Authorization": f"Basic {old_basic}"}, expected=401)
+        credentials = f"{panel.get('username', 'admin')}:{panel['password']}"
+        basic = base64.b64encode(credentials.encode()).decode()
         headers = {"Authorization": f"Basic {basic}"}
         page = request(base + "/", headers)
         csrf = re.search(r'name="csrf" type="hidden" value="([^"]+)"', page)[1]

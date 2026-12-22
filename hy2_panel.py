@@ -24,6 +24,10 @@ def public_base(settings):
     return f"/{path}/" if path else PUBLIC_BASE
 
 
+def new_client(name):
+    return {"password": secrets.token_urlsafe(24), "id": name + "." + secrets.token_hex(8)}
+
+
 def stats(settings, endpoint, data=None):
     req = Request(
         f"http://127.0.0.1:{settings['stats_port']}/{endpoint}",
@@ -40,7 +44,12 @@ class Panel(HTTPServer):
         self.db = state / "clients.json"
         self.pending = state / "apply.json"
         self.receipt = state / "applied.json"
-        self.users = json.loads(self.db.read_text()) if self.db.exists() else {}
+        self.users = {}
+        if self.db.exists():
+            self.users = json.loads(self.db.read_text())
+        elif settings.get("initial_client"):
+            name = settings["initial_client"]
+            self.save({name: new_client(name)})
         self.csrf = secrets.token_urlsafe(32)
         super().__init__(("127.0.0.1", settings["panel_port"]), Handler)
 
@@ -100,8 +109,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_host():
             self.reply(status=403)
             return False
-        password = self.server.settings["password"]
-        expected = b"Basic " + base64.b64encode(f"admin:{password}".encode())
+        settings = self.server.settings
+        username = settings.get("username", "admin")
+        expected = b"Basic " + base64.b64encode(f"{username}:{settings['password']}".encode())
         if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected):
             self.reply(status=401, headers={"WWW-Authenticate": 'Basic realm="Hysteria 2"'})
             return False
@@ -220,8 +230,7 @@ class Handler(BaseHTTPRequestHandler):
             if name in users:
                 self.reply("Клиент с таким именем уже есть.", status=409)
                 return
-            users[name] = {"password": secrets.token_urlsafe(24),
-                           "id": name + "." + secrets.token_hex(8)}
+            users[name] = new_client(name)
         else:
             client = users.get(name)
             if client is None:

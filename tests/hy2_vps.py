@@ -99,7 +99,8 @@ def test_xray(root):
 def test_hy2(root, options):
     c = json.loads(Path("/etc/tunkit-hy2/panel.json").read_text())
     base = f"https://{c['domain']}{public_base(c)}"
-    headers = {"Authorization": "Basic " + base64.b64encode(f"admin:{c['password']}".encode()).decode()}
+    credentials = f"{c.get('username', 'admin')}:{c['password']}"
+    headers = {"Authorization": "Basic " + base64.b64encode(credentials.encode()).decode()}
     name = "test-" + secrets.token_hex(4)
     expected_ip = socket.gethostbyname(c["domain"])
 
