@@ -10,7 +10,7 @@ from hy2_panel import public_base
 from system_ops import check_dns, put, run, ufw_rule_signature
 
 
-SITE = Path("/etc/nginx/conf.d/tunkit-hy2.conf")
+SITE = h.STANDALONE_SITE
 WEBROOT = Path("/var/www/tunkit-hy2")
 
 

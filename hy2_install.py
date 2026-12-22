@@ -38,6 +38,7 @@ HOOK = Path("/etc/letsencrypt/renewal-hooks/deploy/tunkit-hy2")
 CERTBOT = Path("/etc/letsencrypt/live")
 NGINX_INCLUDE = "    include /etc/nginx/tunkit-hy2/*.locations;\n"
 NGINX_LOCATIONS = Path("/etc/nginx/tunkit-hy2/hysteria.locations")
+STANDALONE_SITE = Path("/etc/nginx/conf.d/tunkit-hy2.conf")
 
 
 def port(value):
@@ -311,6 +312,14 @@ def publish(settings):
     print(f"https://{settings['domain']}{public_base(settings)}")
 
 
+def panel_url(settings):
+    base = public_base(settings)
+    if any(file.is_file() and f"location ^~ {base} " in file.read_text()
+           for file in (NGINX_LOCATIONS, STANDALONE_SITE)):
+        return f"https://{settings['domain']}{base}"
+    return f"http://127.0.0.1:{settings['panel_port']}/"
+
+
 def install(a):
     preflight(a)
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
@@ -400,7 +409,7 @@ def main():
     elif a.action == "publish":
         publish(settings)
     else:
-        print(f"https://{settings['domain']}{public_base(settings)}\nadmin\n{settings['password']}")
+        print(f"{panel_url(settings)}\nadmin\n{settings['password']}")
 
 
 if __name__ == "__main__":
